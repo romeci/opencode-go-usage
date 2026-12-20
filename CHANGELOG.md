@@ -1,5 +1,9 @@
 # Changelog
 
+## Não publicado
+
+- `macos/build.sh` agora registra o app automaticamente como **item de login** ao instalar/compilar (idempotente, substitui caminho antigo e não duplica o item). O medidor passa a subir junto com a sessão do macOS.
+
 ## 2.0.0 — 2026-12-20
 
 Primeira versão de release. Dois produtos, com o mesmo backend (endpoint `/api/experimental/usage/limits` do OpenCode, atualizado a cada 30 s):

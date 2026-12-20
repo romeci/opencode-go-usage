@@ -42,4 +42,29 @@ EOF
 
 swiftc -O -framework AppKit -o "$APP/Contents/MacOS/OpenCodeGoUsage" "$DIR/main.swift"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+
+# Registra o app como item de login: o medidor sobe junto com a sessao do macOS.
+# Idempotente — substitui um item antigo apontando para outro caminho e nao
+# duplica o item quando o script roda novamente apos uma recompilacao.
+if osascript <<APPLESCRIPT >/dev/null 2>&1
+tell application "System Events"
+    set appPath to "$APP"
+    repeat with i from (count of login items) to 1 by -1
+        set itemRef to login item i
+        if name of itemRef is "OpenCode Go Usage" and path of itemRef is not appPath then
+            delete itemRef
+        end if
+    end repeat
+    if (path of every login item) does not contain appPath then
+        make new login item at end of login items with properties {path:appPath, hidden:false}
+    end if
+end tell
+APPLESCRIPT
+then
+    echo "Item de login registrado: $APP"
+else
+    echo "Aviso: nao foi possivel registrar o item de login automaticamente." >&2
+    echo "Adicione manualmente em Ajustes do Sistema > Geral > Itens de Login e Extensoes." >&2
+fi
+
 echo "App instalado em: $APP"

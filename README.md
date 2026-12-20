@@ -113,7 +113,7 @@ Os textos ficam em `locales/<idioma>.json`. Para adicionar um idioma, crie o arq
 open "$HOME/Applications/OpenCode Go Usage.app"
 ```
 
-O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode Go Usage.app`, marca `LSUIElement` (sem ícone no Dock), aplica assinatura ad-hoc e embute o `.icns` oficial como `CFBundleIconFile` — o app aparece com o mesmo ícone do OpenCode no Finder e no Launchpad.
+O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode Go Usage.app`, marca `LSUIElement` (sem ícone no Dock), aplica assinatura ad-hoc, embute o `.icns` oficial como `CFBundleIconFile` e registra o app como **item de login** — o app aparece com o mesmo ícone do OpenCode no Finder e no Launchpad e sobe automaticamente após cada login.
 
 ### Usar
 
@@ -126,12 +126,12 @@ O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode 
 
 ### Iniciar automaticamente com o macOS
 
-Em **Ajustes do Sistema → Geral → Itens de Login e Extensões**, adicione `~/Applications/OpenCode Go Usage.app`.
+`macos/build.sh` **já registra o app como item de login** ao compilar/instalar. A operação é idempotente: substitui um item antigo que aponte para outro caminho e nunca duplica o item ao recompilar. O app passa a subir junto com a sessão, sem abrir janela (`LSUIElement`).
 
-Alternativa por linha de comando (pode pedir permissão de Automação):
+Se a instalação veio do zip/DMG (e não do `build.sh`), adicione o app uma vez em **Ajustes do Sistema → Geral → Itens de Login e Extensões** — ou rode o comando abaixo, trocando `$HOME` pelo usuário correto se o app estiver em `/Applications` (pode pedir permissão de Automação):
 
 ```sh
-osascript -e 'tell application "System Events" to make new login item at end with properties {path:"/Users/dev/Applications/OpenCode Go Usage.app", hidden:true}'
+osascript -e "tell application \"System Events\" to make new login item at end of login items with properties {path:\"$HOME/Applications/OpenCode Go Usage.app\", hidden:false}"
 ```
 
 ### Configurar / personalizar
@@ -172,7 +172,7 @@ init.js              window half: consulta, estado e slot na barra inferior
 usage.js             parsing/sumarização da resposta (testável)
 locales/             en.json, pt-BR.json, zh-Hans.json
 macos/main.swift     app nativo (NSStatusItem) para a barra de menu do macOS
-macos/build.sh       compila e instala o .app em ~/Applications
+macos/build.sh       compila, instala o .app em ~/Applications e registra o item de login
 test/usage.test.js   testes do parser (node --test)
 ```
 
@@ -188,6 +188,6 @@ npm test       # 4 testes do parser
 
 # English summary
 
-Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon and opens a solid-background popover with limits, custom progress bars and reset times on click. It reads the local server URL/password from `~/.local/state/opencode/service.json`. Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
+Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon, opens a solid-background popover with limits, custom progress bars and reset times on click, and registers itself as a macOS login item so it starts with every session. It reads the local server URL/password from `~/.local/state/opencode/service.json`. Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
 
 Licença: MIT · Autor do fork: Romeci Santos (`git@romeci.com.br`).
