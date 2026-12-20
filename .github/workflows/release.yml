@@ -1,0 +1,25 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publicar release com os assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          generate_release_notes: true
+          files: |
+            releases/opencode-go-usage-plugin-v*.zip
+            releases/OpenCode-Go-Usage-v*-macos-arm64.zip
+            releases/OpenCode-Go-Usage-v*-macos-arm64.dmg
