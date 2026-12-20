@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 // Item nativo na barra de menu do macOS com o icone oficial do OpenCode.
-// Clique abre um popover com os limites de uso do OpenCode Go.
+// O clique abre um painel opaco (sem glass) que fecha ao clicar fora ou ao sair com o mouse.
 
 private struct Service: Decodable {
     let url: String
@@ -65,6 +65,8 @@ private final class UsageViewController: NSViewController {
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 238))
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
 
         titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
         statusLabel.font = NSFont.systemFont(ofSize: 11, weight: .thin)
@@ -152,32 +154,46 @@ private final class UsageViewController: NSViewController {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
-    private var popover: NSPopover!
+    private var itemView: NSView!
+    private var panel: NSPanel!
     private var content: UsageViewController!
     private var stats: Stats?
     private var timer: Timer?
     private var inflight = false
+    private var eventMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = item.button {
-            // Template image (HIG da Apple): contornos pretos, o sistema pinta de branco/cinza conforme o tema.
-            let icon = NSImage(named: "opencode")
-            icon?.isTemplate = true
-            button.image = icon
-            button.imageScaling = .scaleProportionallyDown
-            button.target = self
-            button.action = #selector(togglePopover)
-            button.toolTip = "OpenCode Go — clique para ver o uso"
-        }
+        // View propria no lugar do NSStatusItem.button: sem realce branco ao clicar.
+        item = NSStatusBar.system.statusItem(withLength: 24)
+        itemView = NSView(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
+        let iconView = NSImageView(frame: NSRect(x: 4, y: 4, width: 16, height: 16))
+        let icon = NSImage(named: "opencode")
+        icon?.isTemplate = true
+        iconView.image = icon
+        iconView.imageScaling = .scaleProportionallyDown
+        itemView.addSubview(iconView)
+        itemView.toolTip = "OpenCode Go — clique para ver o uso"
+        itemView.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(togglePanel)))
+        item.view = itemView
 
         content = UsageViewController()
         content.onOpen = { [weak self] in self?.openConsole() }
-        popover = NSPopover()
-        // Fecha sozinho quando o mouse sai do popover ou do item na barra.
-        popover.behavior = .semitransient
-        popover.contentViewController = content
-        popover.contentSize = content.view.frame.size
+
+        // Painel opaco: sem material glass do NSPopover.
+        panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 238),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = true
+        panel.backgroundColor = .windowBackgroundColor
+        panel.hasShadow = false
+        panel.level = .popUpMenu
+        panel.contentViewController = content
+        panel.contentView?.wantsLayer = true
+        panel.contentView?.layer?.cornerRadius = 10
+        panel.contentView?.layer?.masksToBounds = true
 
         refresh()
         timer = Timer.scheduledTimer(timeInterval: 30, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
@@ -188,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        removeMonitor()
     }
 
     private func service() -> Service? {
@@ -213,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let service = service(), let base = URL(string: service.url) else {
             DispatchQueue.main.async {
                 self.content.setUnavailable()
-                self.item.button?.toolTip = "OpenCode Go — servidor indisponível"
+                self.itemView.toolTip = "OpenCode Go — servidor indisponível"
             }
             return
         }
@@ -230,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   let info = decoded.data, let go = info.go else {
                 DispatchQueue.main.async {
                     self?.content.setUnavailable()
-                    self?.item.button?.toolTip = "OpenCode Go — servidor indisponível"
+                    self?.itemView.toolTip = "OpenCode Go — servidor indisponível"
                 }
                 return
             }
@@ -243,31 +260,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 self.stats = stats
                 self.content.update(stats)
-                self.item.button?.toolTip = "5h \(Int(go.rolling.percent.rounded()))% · Semana \(Int(go.weekly.percent.rounded()))% · Mês \(Int(go.monthly.percent.rounded()))%"
+                self.itemView.toolTip = "5h \(Int(go.rolling.percent.rounded()))% · Semana \(Int(go.weekly.percent.rounded()))% · Mês \(Int(go.monthly.percent.rounded()))%"
             }
         }.resume()
     }
 
-    @objc private func togglePopover() {
-        guard let button = item.button else { return }
-        if popover.isShown {
-            popover.close()
-        } else {
-            if let stats {
-                content.update(stats)
-            }
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            // Evita o realce branco padrao do NSStatusItem enquanto o popover esta aberto.
-            button.highlight(false)
-            button.cell?.isHighlighted = false
+    @objc private func togglePanel() {
+        if panel.isVisible {
+            closePanel()
+            return
         }
+        if let stats {
+            content.update(stats)
+        }
+        let anchor = itemView.window?.convertToScreen(itemView.bounds) ?? NSRect(x: 0, y: 0, width: 24, height: 24)
+        panel.setFrameOrigin(NSPoint(
+            x: anchor.midX - panel.frame.width / 2,
+            y: anchor.minY - panel.frame.height - 4
+        ))
+        panel.orderFrontRegardless()
+        installMonitor()
+    }
+
+    private func installMonitor() {
+        removeMonitor()
+        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .mouseMoved]) { [weak self] _ in
+            guard let self else { return }
+            let point = NSEvent.mouseLocation
+            if self.panel.frame.contains(point) { return }
+            let anchor = self.itemView.window?.convertToScreen(self.itemView.bounds) ?? .zero
+            if anchor.contains(point) { return }
+            DispatchQueue.main.async { self.closePanel() }
+        }
+    }
+
+    private func removeMonitor() {
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+            self.eventMonitor = nil
+        }
+    }
+
+    private func closePanel() {
+        panel.orderOut(nil)
+        removeMonitor()
     }
 
     @objc private func openConsole() {
         let url = stats?.usageURL ?? "https://opencode.ai/console"
         if let target = URL(string: url) {
             NSWorkspace.shared.open(target)
-            popover.close()
+            closePanel()
         }
     }
 }

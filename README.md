@@ -106,7 +106,8 @@ O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode 
 ### Usar
 
 - O ícone na barra é uma **versão em contornos** do logotipo oficial do OpenCode: imagem *template* (preto/transparente, 18×18 pt com @2x de 36 px), que o macOS pinta de branco/cinza conforme o tema. Segue a [HIG da Apple](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar#Menu-bar-extras): barra de 24 pt de altura e imagens template para menu bar extras. No Finder/Launchpad o app mantém o `.icns` oficial colorido. Sem texto e sem realce branco ao clicar.
-- **Clique:** abre um popover com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**. Ele **fecha sozinho quando o mouse sai** do popover ou do ícone (`NSPopover.Behavior.semitransient`); clicar no ícone novamente também fecha.
+- **Clique:** abre um **painel opaco** (sem material glass) com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**.
+- **Fechamento:** clicar fora do painel, tirar o mouse dele ou clicar no ícone novamente fecha o painel. Se o macOS pedir permissão de **Monitoramento de Entrada/Acessibilidade**, permita para o monitor de eventos funcionar.
 - **Tooltip:** ao passar o mouse, mostra os três percentuais.
 - **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).
 - Os dois modos (Desktop + barra do macOS) podem rodar simultaneamente — usam o mesmo endpoint, sem conflito.
@@ -128,7 +129,8 @@ Edite `macos/main.swift` e rode `macos/build.sh` novamente:
 | Parte do código | O que alterar |
 | --- | --- |
 | `Timer.scheduledTimer(timeInterval: 30, ...)` | intervalo de atualização |
-| `UsageViewController.loadView()` / `update()` | conteúdo e layout do popover (rótulos, barras, fontes e cores) |
+| `UsageViewController.loadView()` / `update()` | conteúdo e layout do painel (rótulos, barras, fontes e cores) |
+| `installMonitor()` / `closePanel()` | fechamento ao clicar fora ou ao mover o mouse |
 | `item.button?.image = NSImage(named: "opencode")` | ícone da barra: PNG 16 pt em `macos/assets/`; o `.icns` da mesma pasta é o ícone do app no Finder |
 | `setUnavailable()` | estado quando o servidor não responde |
 | `openConsole()` | URL aberta no clique (padrão: `workspace.usageURL`) |
