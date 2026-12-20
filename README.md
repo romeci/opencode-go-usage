@@ -33,6 +33,17 @@ Para desativar sem apagar o config, use `"-go-usage-meter"` no array de plugins.
 
 > Se você tinha a versão antiga do npm (`opencode-usage-meter`) instalada, remova-a primeiro com `opencode plugin remove opencode-usage-meter` — não use as duas ao mesmo tempo.
 
+## Barra de menu do macOS (app nativo)
+
+Além do plugin para o Desktop, o repo inclui um app **100% nativo** (AppKit / `NSStatusItem`, Swift) que mostra o mesmo uso diretamente na **barra de menu do macOS**, com a mesma tipografia: rótulos finos (5h / Semana / Mês) e números em destaque.
+
+```sh
+macos/build.sh                              # compila e instala em ~/Applications
+open "$HOME/Applications/OpenCode Go Usage.app"
+```
+
+O app lê URL e senha do servidor local em `~/.local/state/opencode/service.json`, consulta `/api/experimental/usage/limits` a cada 30 s, não aparece no Dock (`LSUIElement`) e abre a página de uso do Console ao clicar. Requer o OpenCode Desktop rodando (o servidor local precisa estar ativo).
+
 ## Como funciona
 
 - Consulta `GET /api/experimental/usage/limits` no servidor local — **o mesmo endpoint usado pelo comando nativo `/usage`**.
@@ -59,7 +70,9 @@ plugin.toml          manifest Psychoscript (id, contract, capabilities)
 init.js              window half: consulta, estado e slot na barra de status
 usage.js             parsing/sumarização da resposta (testável)
 locales/             en.json, pt-BR.json, zh-Hans.json
-test/usage.test.js   testes com bun test
+macos/main.swift     app nativo (NSStatusItem) para a barra de menu do macOS
+macos/build.sh       compila e instala o .app em ~/Applications
+test/usage.test.js   testes com node --test
 ```
 
 O texto é traduzido via `I18n.T()` com catálogos em `locales/<idioma>.json`. Os rótulos (`window5h`, `week`, `month`) são renderizados com fonte fina (peso 200, 10 pt) e os números/% com 12 pt e peso normal, usando `ui.rich` com segmentos separados. Para adicionar um idioma, crie o arquivo com as mesmas chaves (`window5h`, `week`, `month`, `limited`, `openConsole`, `loading`, `signedOut`, `noPlan`, `failed`, `stale`).
