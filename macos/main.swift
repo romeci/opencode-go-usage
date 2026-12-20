@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-// Item nativo na barra de menu do macOS com o icone oficial do OpenCode.
-// O clique abre um painel opaco (sem glass) que fecha ao clicar fora ou ao sair com o mouse.
+// Item nativo na barra de menu com o icone oficial do OpenCode (imagem template).
+// Clique abre o NSPopover nativo, arredondado, que fecha ao clicar fora ou ao sair com o mouse.
 
 private struct Service: Decodable {
     let url: String
@@ -51,11 +51,33 @@ private func resetText(_ milliseconds: Double) -> String {
     return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
 }
 
+private final class BarRow {
+    let percent: NSTextField
+    let fill: NSView
+    let track: NSView
+    var width: NSLayoutConstraint
+    let reset: NSTextField
+
+    init(percent: NSTextField, fill: NSView, track: NSView, width: NSLayoutConstraint, reset: NSTextField) {
+        self.percent = percent
+        self.fill = fill
+        self.track = track
+        self.width = width
+        self.reset = reset
+    }
+
+    func setPercent(_ value: Int) {
+        width.isActive = false
+        width = fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: CGFloat(max(0, min(100, value))) / 100)
+        width.isActive = true
+    }
+}
+
 private final class UsageViewController: NSViewController {
     var onOpen: (() -> Void)?
 
     private let titleLabel = NSTextField(labelWithString: "OpenCode Go")
-    private var rows: [(percent: NSTextField, bar: NSProgressIndicator, reset: NSTextField)] = []
+    private var rows: [BarRow] = []
     private let statusLabel = NSTextField(labelWithString: "Carregando uso…")
     private lazy var openButton: NSButton = {
         let button = NSButton(title: "Abrir uso no Console", target: self, action: #selector(openConsole))
@@ -65,8 +87,11 @@ private final class UsageViewController: NSViewController {
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 238))
+        // Fundo opaco: o popover nao usa o material glass do macOS.
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        view.layer?.cornerRadius = 12
+        view.layer?.masksToBounds = true
 
         titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
         statusLabel.font = NSFont.systemFont(ofSize: 11, weight: .thin)
@@ -95,15 +120,28 @@ private final class UsageViewController: NSViewController {
             head.addArrangedSubview(label)
             head.addArrangedSubview(percent)
 
-            let bar = NSProgressIndicator()
-            bar.style = .bar
-            bar.minValue = 0
-            bar.maxValue = 100
-            bar.doubleValue = 0
-            bar.translatesAutoresizingMaskIntoConstraints = false
+            let track = NSView()
+            track.wantsLayer = true
+            track.layer?.cornerRadius = 3
+            track.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.35).cgColor
+            track.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                bar.widthAnchor.constraint(equalToConstant: 264),
-                bar.heightAnchor.constraint(equalToConstant: 6),
+                track.widthAnchor.constraint(equalToConstant: 264),
+                track.heightAnchor.constraint(equalToConstant: 6),
+            ])
+
+            let fill = NSView()
+            fill.wantsLayer = true
+            fill.layer?.cornerRadius = 3
+            fill.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+            fill.translatesAutoresizingMaskIntoConstraints = false
+            track.addSubview(fill)
+            let width = fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: 0)
+            NSLayoutConstraint.activate([
+                width,
+                fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+                fill.topAnchor.constraint(equalTo: track.topAnchor),
+                fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
             ])
 
             let reset = NSTextField(labelWithString: "")
@@ -111,10 +149,10 @@ private final class UsageViewController: NSViewController {
             reset.textColor = .secondaryLabelColor
 
             row.addArrangedSubview(head)
-            row.addArrangedSubview(bar)
+            row.addArrangedSubview(track)
             row.addArrangedSubview(reset)
             root.addArrangedSubview(row)
-            rows.append((percent, bar, reset))
+            rows.append(BarRow(percent: percent, fill: fill, track: track, width: width, reset: reset))
         }
 
         root.addArrangedSubview(statusLabel)
@@ -132,7 +170,7 @@ private final class UsageViewController: NSViewController {
         for (index, meter) in stats.meters.enumerated() where index < rows.count {
             let percent = Int(meter.percent.rounded())
             rows[index].percent.stringValue = "\(percent)%"
-            rows[index].bar.doubleValue = Double(percent)
+            rows[index].setPercent(percent)
             rows[index].reset.stringValue = "Reseta às \(resetText(meter.resetsAt))"
         }
         statusLabel.stringValue = stats.limited ? "Limite atingido em uma das janelas" : "Atualizado agora"
@@ -141,7 +179,7 @@ private final class UsageViewController: NSViewController {
     func setUnavailable() {
         for row in rows {
             row.percent.stringValue = "—"
-            row.bar.doubleValue = 0
+            row.setPercent(0)
             row.reset.stringValue = ""
         }
         statusLabel.stringValue = "Servidor do OpenCode indisponível"
@@ -154,46 +192,34 @@ private final class UsageViewController: NSViewController {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
-    private var itemView: NSView!
-    private var panel: NSPanel!
+    private var popover: NSPopover!
     private var content: UsageViewController!
     private var stats: Stats?
     private var timer: Timer?
     private var inflight = false
-    private var eventMonitor: Any?
+    private var moveMonitor: Any?
+    private var leaveTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // View propria no lugar do NSStatusItem.button: sem realce branco ao clicar.
-        item = NSStatusBar.system.statusItem(withLength: 24)
-        itemView = NSView(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
-        let iconView = NSImageView(frame: NSRect(x: 4, y: 4, width: 16, height: 16))
-        let icon = NSImage(named: "opencode")
-        icon?.isTemplate = true
-        iconView.image = icon
-        iconView.imageScaling = .scaleProportionallyDown
-        itemView.addSubview(iconView)
-        itemView.toolTip = "OpenCode Go — clique para ver o uso"
-        itemView.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(togglePanel)))
-        item.view = itemView
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            // Imagem template: o macOS desenha os contornos no tema da barra.
+            let icon = NSImage(named: "opencode")
+            icon?.isTemplate = true
+            button.image = icon
+            button.imageScaling = .scaleProportionallyDown
+            button.target = self
+            button.action = #selector(togglePopover)
+            button.toolTip = "OpenCode Go — clique para ver o uso"
+        }
 
         content = UsageViewController()
         content.onOpen = { [weak self] in self?.openConsole() }
-
-        // Painel opaco: sem material glass do NSPopover.
-        panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 238),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = true
-        panel.backgroundColor = .windowBackgroundColor
-        panel.hasShadow = false
-        panel.level = .popUpMenu
-        panel.contentViewController = content
-        panel.contentView?.wantsLayer = true
-        panel.contentView?.layer?.cornerRadius = 10
-        panel.contentView?.layer?.masksToBounds = true
+        _ = content.view // carrega a view e cria os campos de texto antes de qualquer update()
+        popover = NSPopover()
+        popover.behavior = .transient // fecha ao clicar fora
+        popover.contentViewController = content
+        popover.contentSize = content.view.frame.size
 
         refresh()
         timer = Timer.scheduledTimer(timeInterval: 30, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
@@ -204,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
-        removeMonitor()
+        cleanup()
     }
 
     private func service() -> Service? {
@@ -230,7 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let service = service(), let base = URL(string: service.url) else {
             DispatchQueue.main.async {
                 self.content.setUnavailable()
-                self.itemView.toolTip = "OpenCode Go — servidor indisponível"
+                self.item.button?.toolTip = "OpenCode Go — servidor indisponível"
             }
             return
         }
@@ -247,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   let info = decoded.data, let go = info.go else {
                 DispatchQueue.main.async {
                     self?.content.setUnavailable()
-                    self?.itemView.toolTip = "OpenCode Go — servidor indisponível"
+                    self?.item.button?.toolTip = "OpenCode Go — servidor indisponível"
                 }
                 return
             }
@@ -260,57 +286,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 self.stats = stats
                 self.content.update(stats)
-                self.itemView.toolTip = "5h \(Int(go.rolling.percent.rounded()))% · Semana \(Int(go.weekly.percent.rounded()))% · Mês \(Int(go.monthly.percent.rounded()))%"
+                self.item.button?.toolTip = "5h \(Int(go.rolling.percent.rounded()))% · Semana \(Int(go.weekly.percent.rounded()))% · Mês \(Int(go.monthly.percent.rounded()))%"
             }
         }.resume()
     }
 
-    @objc private func togglePanel() {
-        if panel.isVisible {
-            closePanel()
+    private func pointerInside(point: NSPoint) -> Bool {
+        if let window = popover.contentViewController?.view.window, window.frame.contains(point) { return true }
+        if let button = item.button, let window = button.window,
+           window.convertToScreen(button.bounds).contains(point) { return true }
+        return false
+    }
+
+    @objc private func togglePopover() {
+        if popover.isShown {
+            closePopover()
             return
         }
+        if let button = item.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            // Remove o realce branco do item enquanto o popover esta aberto.
+            button.highlight(false)
+            button.cell?.isHighlighted = false
+        }
+        // Atualiza depois de mostrar: garante que a view ja esta montada.
         if let stats {
             content.update(stats)
         }
-        let anchor = itemView.window?.convertToScreen(itemView.bounds) ?? NSRect(x: 0, y: 0, width: 24, height: 24)
-        panel.setFrameOrigin(NSPoint(
-            x: anchor.midX - panel.frame.width / 2,
-            y: anchor.minY - panel.frame.height - 4
-        ))
-        panel.orderFrontRegardless()
-        installMonitor()
+        installMoveMonitor()
     }
 
-    private func installMonitor() {
-        removeMonitor()
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .mouseMoved]) { [weak self] _ in
-            guard let self else { return }
-            let point = NSEvent.mouseLocation
-            if self.panel.frame.contains(point) { return }
-            let anchor = self.itemView.window?.convertToScreen(self.itemView.bounds) ?? .zero
-            if anchor.contains(point) { return }
-            DispatchQueue.main.async { self.closePanel() }
+    // Só fecha quando o ponteiro ficar fora do popover E do ícone por 0,4 s.
+    // Movimentos dentro do painel ou a caminho dele cancelam o timer.
+    private func installMoveMonitor() {
+        cleanup()
+        moveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+            guard let self, self.popover.isShown else { return }
+            let inside = self.pointerInside(point: NSEvent.mouseLocation)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if inside {
+                    self.leaveTimer?.invalidate()
+                    self.leaveTimer = nil
+                } else if self.leaveTimer == nil {
+                    self.leaveTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+                        guard let self else { return }
+                        if !self.pointerInside(point: NSEvent.mouseLocation) {
+                            self.closePopover()
+                        }
+                        self.leaveTimer = nil
+                    }
+                }
+            }
         }
     }
 
-    private func removeMonitor() {
-        if let eventMonitor {
-            NSEvent.removeMonitor(eventMonitor)
-            self.eventMonitor = nil
-        }
+    private func closePopover() {
+        popover.close()
+        cleanup()
     }
 
-    private func closePanel() {
-        panel.orderOut(nil)
-        removeMonitor()
+    private func cleanup() {
+        if let moveMonitor {
+            NSEvent.removeMonitor(moveMonitor)
+            self.moveMonitor = nil
+        }
+        leaveTimer?.invalidate()
+        leaveTimer = nil
     }
 
     @objc private func openConsole() {
         let url = stats?.usageURL ?? "https://opencode.ai/console"
         if let target = URL(string: url) {
             NSWorkspace.shared.open(target)
-            closePanel()
+            closePopover()
         }
     }
 }

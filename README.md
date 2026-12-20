@@ -105,9 +105,9 @@ O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode 
 
 ### Usar
 
-- O ícone na barra é uma **versão em contornos** do logotipo oficial do OpenCode: imagem *template* (preto/transparente, 18×18 pt com @2x de 36 px), que o macOS pinta de branco/cinza conforme o tema. Segue a [HIG da Apple](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar#Menu-bar-extras): barra de 24 pt de altura e imagens template para menu bar extras. No Finder/Launchpad o app mantém o `.icns` oficial colorido. Sem texto e sem realce branco ao clicar.
-- **Clique:** abre um **painel opaco** (sem material glass) com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**.
-- **Fechamento:** clicar fora do painel, tirar o mouse dele ou clicar no ícone novamente fecha o painel. Se o macOS pedir permissão de **Monitoramento de Entrada/Acessibilidade**, permita para o monitor de eventos funcionar.
+- O ícone na barra é uma **versão em contornos** do logotipo oficial do OpenCode: imagem *template* (preto/transparente, 18×18 pt com @2x de 36 px), que o macOS pinta de branco/cinza conforme o tema. Segue a [HIG da Apple](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar#Menu-bar-extras): barra de 24 pt de altura e imagens template para menu bar extras. No Finder/Launchpad o app mantém o `.icns` oficial colorido. Sem texto, e o realce branco do item é suprimido ao clicar.
+- **Clique:** abre o **popover nativo** com **fundo opaco** (sem material glass), cantos arredondados, `5h`, `Semana`, `Mês`, barras de progresso próprias, horários de reset e o botão **Abrir uso no Console**.
+- **Fechamento:** clicar fora fecha imediatamente (`NSPopover.Behavior.transient`); tirar o mouse fecha após **0,4 s** fora do popover **e** do ícone — movimentos dentro do painel ou a caminho dele cancelam o fechamento. Clicar no ícone novamente também fecha. Se o macOS pedir permissão de **Monitoramento de Entrada/Acessibilidade**, permita para o monitor de movimento do mouse funcionar.
 - **Tooltip:** ao passar o mouse, mostra os três percentuais.
 - **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).
 - Os dois modos (Desktop + barra do macOS) podem rodar simultaneamente — usam o mesmo endpoint, sem conflito.
@@ -130,7 +130,7 @@ Edite `macos/main.swift` e rode `macos/build.sh` novamente:
 | --- | --- |
 | `Timer.scheduledTimer(timeInterval: 30, ...)` | intervalo de atualização |
 | `UsageViewController.loadView()` / `update()` | conteúdo e layout do painel (rótulos, barras, fontes e cores) |
-| `installMonitor()` / `closePanel()` | fechamento ao clicar fora ou ao mover o mouse |
+| `installMoveMonitor()` / `closePopover()` | fechamento ao clicar fora ou após 0,4 s com o mouse fora |
 | `item.button?.image = NSImage(named: "opencode")` | ícone da barra: PNG 16 pt em `macos/assets/`; o `.icns` da mesma pasta é o ícone do app no Finder |
 | `setUnavailable()` | estado quando o servidor não responde |
 | `openConsole()` | URL aberta no clique (padrão: `workspace.usageURL`) |
@@ -176,6 +176,6 @@ npm test       # 4 testes do parser
 
 # English summary
 
-Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon and opens a popover with limits, progress bars and reset times on click. It reads the local server URL/password from `~/.local/state/opencode/service.json`. Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
+Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon and opens a solid-background popover with limits, custom progress bars and reset times on click. It reads the local server URL/password from `~/.local/state/opencode/service.json`. Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
 
 Licença: MIT · Autor do fork: Romeci Santos (`git@romeci.com.br`).
