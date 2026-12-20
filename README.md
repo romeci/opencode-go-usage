@@ -15,6 +15,18 @@ Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API **Psychoscript**
 
 Rótulos (`5h`, `Semana`, `Mês`) em fonte fina; números e `%` em destaque. Se alguma janela atingir o limite, aparece `· limite atingido`. Clicar abre a página de uso do Console.
 
+## Releases (v2.0.0)
+
+Assets prontos em [`releases/`](releases/):
+
+| Asset | Uso |
+| --- | --- |
+| `opencode-go-usage-plugin-v2.0.0.zip` | plugin do Desktop — descompacte e aponte `plugins` para a pasta |
+| `OpenCode-Go-Usage-v2.0.0-macos-arm64.zip` | app nativo — descompacte para `~/Applications` |
+| `OpenCode-Go-Usage-v2.0.0-macos-arm64.dmg` | instalador DMG do app (Apple Silicon) |
+
+Histórico completo em [CHANGELOG.md](CHANGELOG.md).
+
 ---
 
 ## Requisitos (comuns)
