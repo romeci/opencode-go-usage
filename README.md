@@ -1,24 +1,36 @@
-# OpenCode Go Usage — Medidor na barra de status
+# OpenCode Go Usage — medidor do OpenCode Go
 
-Plugin de **Desktop** para o [OpenCode](https://opencode.ai) que mostra o uso da assinatura **OpenCode Go** (5 horas, semanal e mensal) na **barra de status inferior**, sem precisar de API key: os dados vêm da própria sessão do Console do app.
+Mostra o uso da assinatura **OpenCode Go** (5 horas, semanal e mensal) sem API key: os dados vêm do próprio servidor local do OpenCode, autenticado com a sessão do Console.
 
-Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API de **GUI plugins Psychoscript** do OpenCode v2.6.6 (contract 1.22). Não usa mais Electron, SolidJS, Vite nem build.
+Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API **Psychoscript** do OpenCode v2.6.6 (contract 1.22). Existe em **duas formas**, que podem rodar juntas:
+
+| Modo | Onde aparece | Código | Como instalar |
+| --- | --- | --- | --- |
+| **Plugin do Desktop** | barra inferior da janela do OpenCode | `init.js` + `plugin.toml` | path local no `opencode.json` |
+| **App nativo macOS** | barra de menu do macOS (canto superior direito) | `macos/main.swift` | `macos/build.sh` |
 
 ```
 5h 66% · Semana 12% · Mês 3%
 ```
 
-Se alguma janela atingiu o limite, o texto ganha `· limite atingido`. Clicar na linha abre a página de uso do Console no navegador do sistema.
+Rótulos (`5h`, `Semana`, `Mês`) em fonte fina; números e `%` em destaque. Se alguma janela atingir o limite, aparece `· limite atingido`. Clicar abre a página de uso do Console.
 
-## Requisitos
+---
 
-- OpenCode Desktop **v2.6.0 ou superior** (testado na v2.6.6).
-- Login no OpenCode Console e assinatura Go ativa.
-- Funciona apenas no Desktop — TUI/CLI não exibem o plugin.
+## Requisitos (comuns)
 
-## Instalação
+- **OpenCode Desktop v2.6.0+** (testado na v2.6.6) com o servidor local ativo.
+- Login no **OpenCode Console** e assinatura **Go** ativa.
+- Não funciona na TUI/CLI — são integrações de Desktop/macOS.
+- Para o app macOS: macOS 13+ e Command Line Tools (`xcode-select --install`) para compilar.
 
-Este repositório é um plugin local. Adicione o **caminho absoluto da pasta** ao array `plugins` em `~/.config/opencode/opencode.json`:
+---
+
+## 1. Plugin no OpenCode Desktop
+
+### Instalar
+
+Adicione o **caminho absoluto da pasta** ao array `plugins` em `~/.config/opencode/opencode.json`:
 
 ```json
 {
@@ -27,68 +39,139 @@ Este repositório é um plugin local. Adicione o **caminho absoluto da pasta** a
 }
 ```
 
-O Desktop recarrega plugins automaticamente após a mudança. Depois, em **Settings → Extensions → Plugins**, confirme que **Go Usage Meter** está habilitado e aprove a permissão `network` (necessária para consultar os limites no servidor local).
+O Desktop recarrega automaticamente. Confirme em **Settings → Extensions → Plugins** que **Go Usage Meter** está habilitado e **aprove a permissão `network`** (consultar os limites no servidor local). Se o plugin estiver desativado, use o botão **Reload** nessa mesma tela.
 
-Para desativar sem apagar o config, use `"-go-usage-meter"` no array de plugins.
+Para desativar sem apagar o caminho do config:
 
-> Se você tinha a versão antiga do npm (`opencode-usage-meter`) instalada, remova-a primeiro com `opencode plugin remove opencode-usage-meter` — não use as duas ao mesmo tempo.
-
-## Barra de menu do macOS (app nativo)
-
-Além do plugin para o Desktop, o repo inclui um app **100% nativo** (AppKit / `NSStatusItem`, Swift) que mostra o mesmo uso diretamente na **barra de menu do macOS**, com a mesma tipografia: rótulos finos (5h / Semana / Mês) e números em destaque.
-
-```sh
-macos/build.sh                              # compila e instala em ~/Applications
-open "$HOME/Applications/OpenCode Go Usage.app"
+```json
+"plugins": ["-go-usage-meter", "/Users/dev/www/opencode-go-usage"]
 ```
 
-O app lê URL e senha do servidor local em `~/.local/state/opencode/service.json`, consulta `/api/experimental/usage/limits` a cada 30 s, não aparece no Dock (`LSUIElement`) e abre a página de uso do Console ao clicar. Requer o OpenCode Desktop rodando (o servidor local precisa estar ativo).
+> Se a versão antiga do npm (`opencode-usage-meter`) estiver instalada, remova-a: `opencode plugin remove opencode-usage-meter`. O bundle `.cjs` legado não é mais suportado e as duas versões não devem coexistir.
 
-## Como funciona
+### Conferir instalação
 
-- Consulta `GET /api/experimental/usage/limits` no servidor local — **o mesmo endpoint usado pelo comando nativo `/usage`**.
-- Atualiza a cada **30 segundos**, com uma única requisição em voo por vez e timeout de 15 s.
-- Usa a autenticação do Console já presente no app; nenhuma chave é lida ou armazenada pelo plugin.
-- A linha aparece no slot `window.bottom`, alinhada à direita, em texto pequeno e discreto.
+```sh
+opencode plugin list       # deve mostrar: opencode-go-usage  local  /Users/dev/www/opencode-go-usage
+```
+
+### Personalizar a aparência
+
+Edite `init.js` — o watcher recarrega o plugin ao salvar:
+
+| Constante | O que controla |
+| --- | --- |
+| `THIN` | fonte dos rótulos: `{ weight: 200, size: 10 }` (fina e menor) |
+| `VALUE` | fonte dos números/%: `{ size: 12 }` (peso normal) |
+| `LABEL` | cor/base do texto (`text-muted`, `noWrap`) |
+| `ROW` | alinhamento e margens: `justify: "center"`, `px: 6`, `pt: 2`, `pb: 6` |
+| `REFRESH_MS` | intervalo de atualização (padrão `30_000`) |
+| `TIMEOUT_S` | timeout da requisição (padrão `15`) |
+
+Os textos ficam em `locales/<idioma>.json`. Para adicionar um idioma, crie o arquivo com as mesmas chaves:
+
+`window5h`, `week`, `month`, `limited`, `openConsole`, `loading`, `signedOut`, `noPlan`, `failed`, `stale`.
 
 ### Estados exibidos
 
 | Texto | Significado |
 | --- | --- |
 | `5h … · Semana … · Mês …` | Dados carregados |
-| `… · limite atingido` | Pelo menos uma janela (5h/semanal/mensal) está esgotada |
-| `… · desatualizado` | A última consulta falhou; o último valor válido é mantido |
-| `Carregando uso…` | Primeira consulta ainda em andamento |
+| `… · limite atingido` | Alguma janela (5h/semanal/mensal) esgotou |
+| `… · desatualizado` | Última consulta falhou; valor anterior mantido |
+| `Carregando uso…` | Primeira consulta em andamento |
 | `Entre no OpenCode Console para ver o uso` | Sem login no Console |
-| `Plano Go não ativo` | Logado, mas o workspace não tem assinatura Go |
-| `Uso indisponível` | Falha na consulta e não há valor anterior |
+| `Plano Go não ativo` | Logado, sem assinatura Go no workspace |
+| `Uso indisponível` | Falha na consulta e sem valor anterior |
 
-## Estrutura
+### Problemas comuns
+
+- **Quadrado preto/vazio na barra:** era o bug do botão sem texto no Psychoscript — já corrigido (`ui.button({ text })`, hoje `ui.rich`).
+- **Plugin não aparece:** rode `opencode plugin list`, confira o path no config e use **Reload** em Settings → Extensions → Plugins.
+- **Sem dados:** verifique login no Console e assinatura Go; o estado exibido indica o motivo.
+
+---
+
+## 2. App nativo na barra de menu do macOS
+
+### Compilar e instalar
+
+```sh
+~/www/opencode-go-usage/macos/build.sh
+open "$HOME/Applications/OpenCode Go Usage.app"
+```
+
+O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode Go Usage.app`, marca `LSUIElement` (sem ícone no Dock) e aplica assinatura ad-hoc.
+
+### Usar
+
+- O indicador aparece no canto superior direito da barra de menu do macOS.
+- **Clique:** abre a página de uso do Console no navegador padrão.
+- **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).
+- Os dois modos (Desktop + barra do macOS) podem rodar simultaneamente — usam o mesmo endpoint, sem conflito.
+
+### Iniciar automaticamente com o macOS
+
+Em **Ajustes do Sistema → Geral → Itens de Login e Extensões**, adicione `~/Applications/OpenCode Go Usage.app`.
+
+Alternativa por linha de comando (pode pedir permissão de Automação):
+
+```sh
+osascript -e 'tell application "System Events" to make new login item at end with properties {path:"/Users/dev/Applications/OpenCode Go Usage.app", hidden:true}'
+```
+
+### Configurar / personalizar
+
+Edite `macos/main.swift` e rode `macos/build.sh` novamente:
+
+| Parte do código | O que alterar |
+| --- | --- |
+| `Timer.scheduledTimer(timeInterval: 30, ...)` | intervalo de atualização |
+| `render(rolling:weekly:monthly:limited:)` | texto, fontes (`thin` 11 pt / `value` 12 pt) e cores |
+| `setText("Go · —")` | texto quando o servidor não responde |
+| `openConsole()` | URL aberta no clique (padrão: `workspace.usageURL`) |
+| `service()` | de onde ler URL/senha do servidor local |
+
+O app lê `~/.local/state/opencode/service.json` (campo `url` e `password`) e consulta `GET /api/experimental/usage/limits` com `Authorization: Basic base64("opencode:<password>")`. Nenhuma chave de API é lida ou armazenada pelo app.
+
+### Problemas comuns
+
+- **`Go · —`:** o OpenCode Desktop não está rodando, ou `service.json` não existe/está desatualizado — abra o Desktop e o indicador volta sozinho.
+- **Item não aparece na barra:** o app não está em execução — rode `open "$HOME/Applications/OpenCode Go Usage.app"`.
+- **Depois de editar o código:** recompile com `macos/build.sh` e reinicie o app.
+
+---
+
+## 3. Detalhes técnicos
+
+- Endpoint: `GET /api/experimental/usage/limits` no servidor local — **o mesmo usado pelo comando `/usage`**.
+- Atualização a cada 30 s, uma requisição em voo por vez, timeout de 15 s.
+- Sem API key: autenticação reusa a sessão do Console (plugin) ou a senha do `service.json` (app macOS).
+
+### Estrutura
 
 ```
 plugin.toml          manifest Psychoscript (id, contract, capabilities)
-init.js              window half: consulta, estado e slot na barra de status
+init.js              window half: consulta, estado e slot na barra inferior
 usage.js             parsing/sumarização da resposta (testável)
 locales/             en.json, pt-BR.json, zh-Hans.json
 macos/main.swift     app nativo (NSStatusItem) para a barra de menu do macOS
 macos/build.sh       compila e instala o .app em ~/Applications
-test/usage.test.js   testes com node --test
+test/usage.test.js   testes do parser (node --test)
 ```
 
-O texto é traduzido via `I18n.T()` com catálogos em `locales/<idioma>.json`. Os rótulos (`window5h`, `week`, `month`) são renderizados com fonte fina (peso 200, 10 pt) e os números/% com 12 pt e peso normal, usando `ui.rich` com segmentos separados. Para adicionar um idioma, crie o arquivo com as mesmas chaves (`window5h`, `week`, `month`, `limited`, `openConsole`, `loading`, `signedOut`, `noPlan`, `failed`, `stale`).
+### Desenvolvimento
 
-## Desenvolvimento
-
-Não há etapa de build: edite `init.js` / `usage.js` e recarregue o plugin no Desktop.
+O plugin não tem etapa de build: edite `init.js`/`usage.js` e salve (watcher recarrega). O app macOS precisa ser recompilado após mudanças.
 
 ```sh
-npm test       # testes do parser (node --test)
+npm test       # 4 testes do parser
 ```
 
 ---
 
 # English summary
 
-A GUI-only OpenCode Desktop plugin (v2.6.6+, Psychoscript) that shows OpenCode Go usage — 5-hour, weekly and monthly — in the bottom status bar, without an API key. It queries the local server's `/api/experimental/usage/limits` (the same endpoint behind `/usage`) every 30 seconds and opens the Console usage page on click. Install by adding the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, then approve the `network` capability under Settings → Extensions → Plugins. No build step; run `bun test` for the parser tests.
+Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`, opens the Console usage page on click, reads the local server URL/password from `~/.local/state/opencode/service.json`). Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
 
-Licença: MIT · Autor do fork: romeci.
+Licença: MIT · Autor do fork: Romeci Santos (`git@romeci.com.br`).
