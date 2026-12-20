@@ -3,7 +3,9 @@ set -e
 
 DIR="${0:A:h}"
 APP="$HOME/Applications/OpenCode Go Usage.app"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$DIR/assets/opencode.png" "$APP/Contents/Resources/opencode.png"
+cp "$DIR/assets/opencode@2x.png" "$APP/Contents/Resources/opencode@2x.png"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

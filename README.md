@@ -7,7 +7,7 @@ Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API **Psychoscript**
 | Modo | Onde aparece | Código | Como instalar |
 | --- | --- | --- | --- |
 | **Plugin do Desktop** | barra inferior da janela do OpenCode | `init.js` + `plugin.toml` | path local no `opencode.json` |
-| **App nativo macOS** | barra de menu do macOS (canto superior direito) | `macos/main.swift` | `macos/build.sh` |
+| **App nativo macOS** | ícone oficial do OpenCode na barra de menu (canto superior direito) | `macos/main.swift` + `macos/assets/` | `macos/build.sh` |
 
 ```
 5h 66% · Semana 12% · Mês 3%
@@ -105,8 +105,9 @@ O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode 
 
 ### Usar
 
-- O indicador aparece no canto superior direito da barra de menu do macOS.
-- **Clique:** abre a página de uso do Console no navegador padrão.
+- O **ícone oficial do OpenCode** aparece no canto superior direito da barra de menu (sem texto).
+- **Clique:** abre um popover com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**; clicar novamente fecha.
+- **Tooltip:** ao passar o mouse, mostra os três percentuais.
 - **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).
 - Os dois modos (Desktop + barra do macOS) podem rodar simultaneamente — usam o mesmo endpoint, sem conflito.
 
@@ -127,8 +128,9 @@ Edite `macos/main.swift` e rode `macos/build.sh` novamente:
 | Parte do código | O que alterar |
 | --- | --- |
 | `Timer.scheduledTimer(timeInterval: 30, ...)` | intervalo de atualização |
-| `render(rolling:weekly:monthly:limited:)` | texto, fontes (`thin` 11 pt / `value` 12 pt) e cores |
-| `setText("Go · —")` | texto quando o servidor não responde |
+| `UsageViewController.loadView()` / `update()` | conteúdo e layout do popover (rótulos, barras, fontes e cores) |
+| `item.button?.image = NSImage(named: "opencode")` | ícone da barra (assets em `macos/assets/`) |
+| `setUnavailable()` | estado quando o servidor não responde |
 | `openConsole()` | URL aberta no clique (padrão: `workspace.usageURL`) |
 | `service()` | de onde ler URL/senha do servidor local |
 
@@ -172,6 +174,6 @@ npm test       # 4 testes do parser
 
 # English summary
 
-Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`, opens the Console usage page on click, reads the local server URL/password from `~/.local/state/opencode/service.json`). Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
+Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon and opens a popover with limits, progress bars and reset times on click. It reads the local server URL/password from `~/.local/state/opencode/service.json`. Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
 
 Licença: MIT · Autor do fork: Romeci Santos (`git@romeci.com.br`).
