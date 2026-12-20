@@ -6,6 +6,7 @@ APP="$HOME/Applications/OpenCode Go Usage.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$DIR/assets/opencode.png" "$APP/Contents/Resources/opencode.png"
 cp "$DIR/assets/opencode@2x.png" "$APP/Contents/Resources/opencode@2x.png"
+cp "$DIR/assets/opencode.icns" "$APP/Contents/Resources/opencode.icns"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -24,6 +25,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <string>1.0.0</string>
     <key>CFBundleExecutable</key>
     <string>OpenCodeGoUsage</string>
+    <key>CFBundleIconFile</key>
+    <string>opencode.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSUIElement</key>

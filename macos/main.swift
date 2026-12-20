@@ -172,7 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         content = UsageViewController()
         content.onOpen = { [weak self] in self?.openConsole() }
         popover = NSPopover()
-        popover.behavior = .transient
+        // Fecha sozinho quando o mouse sai do popover ou do item na barra.
+        popover.behavior = .semitransient
         popover.contentViewController = content
         popover.contentSize = content.view.frame.size
 
@@ -254,6 +255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 content.update(stats)
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            // Evita o realce branco padrao do NSStatusItem enquanto o popover esta aberto.
+            button.highlight(false)
+            button.cell?.isHighlighted = false
         }
     }
 

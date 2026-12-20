@@ -101,12 +101,12 @@ Os textos ficam em `locales/<idioma>.json`. Para adicionar um idioma, crie o arq
 open "$HOME/Applications/OpenCode Go Usage.app"
 ```
 
-O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode Go Usage.app`, marca `LSUIElement` (sem ícone no Dock) e aplica assinatura ad-hoc.
+O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode Go Usage.app`, marca `LSUIElement` (sem ícone no Dock), aplica assinatura ad-hoc e embute o `.icns` oficial como `CFBundleIconFile` — o app aparece com o mesmo ícone do OpenCode no Finder e no Launchpad.
 
 ### Usar
 
-- O **ícone oficial do OpenCode** aparece no canto superior direito da barra de menu (sem texto).
-- **Clique:** abre um popover com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**; clicar novamente fecha.
+- O **ícone oficial do OpenCode** aparece no canto superior direito da barra de menu no tamanho padrão do macOS (16 pt), sem texto e sem realce branco ao clicar.
+- **Clique:** abre um popover com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**. Ele **fecha sozinho quando o mouse sai** do popover ou do ícone (`NSPopover.Behavior.semitransient`); clicar no ícone novamente também fecha.
 - **Tooltip:** ao passar o mouse, mostra os três percentuais.
 - **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).
 - Os dois modos (Desktop + barra do macOS) podem rodar simultaneamente — usam o mesmo endpoint, sem conflito.
@@ -129,7 +129,7 @@ Edite `macos/main.swift` e rode `macos/build.sh` novamente:
 | --- | --- |
 | `Timer.scheduledTimer(timeInterval: 30, ...)` | intervalo de atualização |
 | `UsageViewController.loadView()` / `update()` | conteúdo e layout do popover (rótulos, barras, fontes e cores) |
-| `item.button?.image = NSImage(named: "opencode")` | ícone da barra (assets em `macos/assets/`) |
+| `item.button?.image = NSImage(named: "opencode")` | ícone da barra: PNG 16 pt em `macos/assets/`; o `.icns` da mesma pasta é o ícone do app no Finder |
 | `setUnavailable()` | estado quando o servidor não responde |
 | `openConsole()` | URL aberta no clique (padrão: `workspace.usageURL`) |
 | `service()` | de onde ler URL/senha do servidor local |
