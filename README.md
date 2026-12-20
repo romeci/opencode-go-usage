@@ -105,7 +105,7 @@ O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode 
 
 ### Usar
 
-- O **ícone oficial do OpenCode** aparece no canto superior direito da barra de menu no tamanho padrão do macOS (16 pt), sem texto e sem realce branco ao clicar.
+- O ícone na barra é uma **versão em contornos** do logotipo oficial do OpenCode: imagem *template* (preto/transparente, 18×18 pt com @2x de 36 px), que o macOS pinta de branco/cinza conforme o tema. Segue a [HIG da Apple](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar#Menu-bar-extras): barra de 24 pt de altura e imagens template para menu bar extras. No Finder/Launchpad o app mantém o `.icns` oficial colorido. Sem texto e sem realce branco ao clicar.
 - **Clique:** abre um popover com `5h`, `Semana`, `Mês`, barras de progresso, horários de reset e o botão **Abrir uso no Console**. Ele **fecha sozinho quando o mouse sai** do popover ou do ícone (`NSPopover.Behavior.semitransient`); clicar no ícone novamente também fecha.
 - **Tooltip:** ao passar o mouse, mostra os três percentuais.
 - **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).

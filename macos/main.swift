@@ -161,8 +161,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            // Mantem as cores oficiais: isTemplate achataria o icone num quadrado solido.
-            button.image = NSImage(named: "opencode")
+            // Template image (HIG da Apple): contornos pretos, o sistema pinta de branco/cinza conforme o tema.
+            let icon = NSImage(named: "opencode")
+            icon?.isTemplate = true
+            button.image = icon
             button.imageScaling = .scaleProportionallyDown
             button.target = self
             button.action = #selector(togglePopover)
