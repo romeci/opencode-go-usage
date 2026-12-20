@@ -1,29 +1,20 @@
 {
-  "name": "opencode-usage-meter",
-  "version": "0.1.1",
-  "description": "OpenCode Go usage meter in the OpenCode Desktop bottom status bar",
-  "type": "module",
+  "name": "opencode-go-usage",
+  "version": "0.2.0",
+  "description": "Medidor de uso do OpenCode Go na barra de status do OpenCode Desktop",
+  "type": "commonjs",
   "license": "MIT",
-  "author": "atlasmarkz",
-  "repository": { "type": "git", "url": "git+https://github.com/atlasmarkz/opencode-usage-meter.git" },
-  "homepage": "https://github.com/atlasmarkz/opencode-usage-meter#readme",
-  "bugs": { "url": "https://github.com/atlasmarkz/opencode-usage-meter/issues" },
-  "keywords": ["opencode", "opencode-plugin", "usage", "quota", "opencode-go"],
-  "exports": { "./gui-experimental": "./dist/gui-experimental.cjs" },
-  "files": ["dist", "README.md", "LICENSE"],
+  "author": "romeci",
+  "repository": { "type": "git", "url": "git+https://github.com/romeci/opencode-go-usage.git" },
+  "homepage": "https://github.com/romeci/opencode-go-usage#readme",
+  "bugs": { "url": "https://github.com/romeci/opencode-go-usage/issues" },
+  "keywords": ["opencode", "opencode-plugin", "opencode-go", "usage", "quota", "psychoscript"],
+  "exports": { "./gui-experimental": "./plugin.toml" },
+  "files": ["init.js", "usage.js", "plugin.toml", "locales", "README.md", "LICENSE"],
   "scripts": {
-    "build": "vite build",
-    "test": "bun test",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@opencode/plugin": "2.2.6"
+    "test": "node --test"
   },
   "devDependencies": {
-    "@types/bun": "^1.2.0",
-    "solid-js": "^1.9.0",
-    "typescript": "^5.9.0",
-    "vite": "^7.0.0",
-    "vite-plugin-solid": "^2.11.0"
+    "@opencode/plugin": "2.6.6"
   }
 }

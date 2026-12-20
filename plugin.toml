@@ -1,0 +1,11 @@
+#:schema ../plugin.schema.json
+id = "go-usage-meter"
+name = "Go Usage Meter"
+version = "0.2.0"
+contract = "1.22"
+description = "Mostra o uso do OpenCode Go na barra de status do Desktop"
+entry = "init.js"
+capabilities = ["network"]
+authors = ["romeci"]
+homepage = "https://github.com/romeci/opencode-go-usage"
+license = "MIT"

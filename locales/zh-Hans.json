@@ -1,0 +1,12 @@
+{
+  "window5h": "5h",
+  "week": "周",
+  "month": "月",
+  "limited": "已受限",
+  "openConsole": "在 Console 中查看用量",
+  "loading": "用量加载中…",
+  "signedOut": "登录 OpenCode Console 后显示用量",
+  "noPlan": "未开通 Go 套餐",
+  "failed": "用量获取失败",
+  "stale": "获取失败"
+}

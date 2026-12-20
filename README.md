@@ -1,69 +1,81 @@
-# opencode-usage-meter
+# OpenCode Go Usage — Medidor na barra de status
 
-在 OpenCode Desktop 底部状态条实时显示 **OpenCode Go** 套餐用量。
-不需要 API Key，数据来自桌面应用自己的 Console 会话。
+Plugin de **Desktop** para o [OpenCode](https://opencode.ai) que mostra o uso da assinatura **OpenCode Go** (5 horas, semanal e mensal) na **barra de status inferior**, sem precisar de API key: os dados vêm da própria sessão do Console do app.
 
-> A GUI-only OpenCode Desktop plugin that shows your OpenCode Go usage in the
-> bottom status bar. No API key required.
-
-底部会显示一行：
+Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API de **GUI plugins Psychoscript** do OpenCode v2.6.6 (contract 1.22). Não usa mais Electron, SolidJS, Vite nem build.
 
 ```
-Go · 5h 3% · 周 1% · 月 0%
+5h 66% · Semana 12% · Mês 3%
 ```
 
-分别是滚动 5 小时、每周、每月的已用百分比，每 30 秒刷新一次。
-任意窗口额度受限时会追加 `· 已受限`。点击这一行可在浏览器打开
-Console 的用量页面。
+Se alguma janela atingiu o limite, o texto ganha `· limite atingido`. Clicar na linha abre a página de uso do Console no navegador do sistema.
 
-## 安装
+## Requisitos
 
-在全局 `~/.config/opencode/opencode.json(c)` 中加入插件：
+- OpenCode Desktop **v2.6.0 ou superior** (testado na v2.6.6).
+- Login no OpenCode Console e assinatura Go ativa.
+- Funciona apenas no Desktop — TUI/CLI não exibem o plugin.
 
-```jsonc
+## Instalação
+
+Este repositório é um plugin local. Adicione o **caminho absoluto da pasta** ao array `plugins` em `~/.config/opencode/opencode.json`:
+
+```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["opencode-usage-meter"]
+  "plugins": ["/Users/dev/www/opencode-go-usage"]
 }
 ```
 
-已有配置用的是旧的 `plugin` 字段也可以，直接把包名加进那个数组。
-保存后 Desktop 会自动重载，不需要重启。
+O Desktop recarrega plugins automaticamente após a mudança. Depois, em **Settings → Extensions → Plugins**, confirme que **Go Usage Meter** está habilitado e aprove a permissão `network` (necessária para consultar os limites no servidor local).
 
-在 **Settings → Extensions → Plugins** 中确认插件已启用。
+Para desativar sem apagar o config, use `"-go-usage-meter"` no array de plugins.
 
-## 要求
+> Se você tinha a versão antiga do npm (`opencode-usage-meter`) instalada, remova-a primeiro com `opencode plugin remove opencode-usage-meter` — não use as duas ao mesmo tempo.
 
-- OpenCode Desktop（GUI 插件 API 属于实验性接口，当前按 2.2.6 构建）。
-- 已登录 OpenCode Console，并开通 OpenCode Go 套餐。
-- 只支持 Desktop；TUI / CLI 不显示。
+## Como funciona
 
-底部文字含义：
+- Consulta `GET /api/experimental/usage/limits` no servidor local — **o mesmo endpoint usado pelo comando nativo `/usage`**.
+- Atualiza a cada **30 segundos**, com uma única requisição em voo por vez e timeout de 15 s.
+- Usa a autenticação do Console já presente no app; nenhuma chave é lida ou armazenada pelo plugin.
+- A linha aparece no slot `window.bottom`, alinhada à direita, em texto pequeno e discreto.
 
-| 文字 | 含义 |
+### Estados exibidos
+
+| Texto | Significado |
 | --- | --- |
-| `Go 用量加载中…` | 首次请求还没返回 |
-| `登录 OpenCode Console 后显示 Go 用量` | 当前没有登录 Console |
-| `未开通 Go 套餐` | 已登录，但工作区没有 Go 套餐 |
-| `Go 用量获取失败` | 接口请求失败；若已有数据，保留上次数值并标记 `· 获取失败`，鼠标悬停可看原始错误 |
+| `5h … · Semana … · Mês …` | Dados carregados |
+| `… · limite atingido` | Pelo menos uma janela (5h/semanal/mensal) está esgotada |
+| `… · desatualizado` | A última consulta falhou; o último valor válido é mantido |
+| `Carregando uso…` | Primeira consulta ainda em andamento |
+| `Entre no OpenCode Console para ver o uso` | Sem login no Console |
+| `Plano Go não ativo` | Logado, mas o workspace não tem assinatura Go |
+| `Uso indisponível` | Falha na consulta e não há valor anterior |
 
-## 开发
+## Estrutura
 
-```sh
-npm install
-npm run build      # 生成 dist/gui-experimental.cjs
-npm test           # bun test
-npm run typecheck
+```
+plugin.toml          manifest Psychoscript (id, contract, capabilities)
+init.js              window half: consulta, estado e slot na barra de status
+usage.js             parsing/sumarização da resposta (testável)
+locales/             en.json, pt-BR.json, zh-Hans.json
+test/usage.test.js   testes com bun test
 ```
 
-本地调试时把仓库的绝对路径加进 `plugin` / `plugins` 数组即可；
-修改源码后重新 `npm run build`，Desktop 会自动热重载。
+O texto é traduzido via `I18n.T()` com catálogos em `locales/<idioma>.json`. Os rótulos (`window5h`, `week`, `month`) são renderizados com fonte fina (peso 200, 10 pt) e os números/% com 12 pt e peso normal, usando `ui.rich` com segmentos separados. Para adicionar um idioma, crie o arquivo com as mesmas chaves (`window5h`, `week`, `month`, `limited`, `openConsole`, `loading`, `signedOut`, `noPlan`, `failed`, `stale`).
 
-## 路线图
+## Desenvolvimento
 
-后续计划支持更多 coding plan（例如火山方舟 Coding Plan），
-当前版本只处理 OpenCode Go。
+Não há etapa de build: edite `init.js` / `usage.js` e recarregue o plugin no Desktop.
 
-## License
+```sh
+npm test       # testes do parser (node --test)
+```
 
-MIT
+---
+
+# English summary
+
+A GUI-only OpenCode Desktop plugin (v2.6.6+, Psychoscript) that shows OpenCode Go usage — 5-hour, weekly and monthly — in the bottom status bar, without an API key. It queries the local server's `/api/experimental/usage/limits` (the same endpoint behind `/usage`) every 30 seconds and opens the Console usage page on click. Install by adding the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, then approve the `network` capability under Settings → Extensions → Plugins. No build step; run `bun test` for the parser tests.
+
+Licença: MIT · Autor do fork: romeci.
