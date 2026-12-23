@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.1.1 — 2026-12-23
+
+### App nativo na barra de menu do macOS
+
+- Reforça que a lista de modelos é 100% dinâmica: nenhum nome, preço ou cota de modelo existe no código; tudo vem de `GET https://opencode.ai/inference/go/v1/models` a cada abertura.
+- Rodapé do popover agora mostra a origem e a hora exata da leitura (`API Go · N modelos lidos · atualizado às HH:MM:SS`), além da contagem total recebida da API.
+- Em caso de falha da API a lista é limpa e o estado de erro é exibido; não há fallback nem reaproveitamento de lista antiga (nem em refresh silencioso).
+
+### Assets de release
+
+- `releases/opencode-go-usage-plugin-v2.1.1.zip` — plugin para o Desktop (versão alinhada; código do plugin inalterado).
+- `releases/OpenCode-Go-Usage-v2.1.1-macos-arm64.zip` — app nativo (Apple Silicon).
+- `releases/OpenCode-Go-Usage-v2.1.1-macos-arm64.dmg` — instalador DMG do app.
+
 ## 2.1.0 — 2026-12-23
 
 ### App nativo na barra de menu do macOS

@@ -1,6 +1,6 @@
 {
   "name": "opencode-go-usage",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Medidor de uso do OpenCode Go na barra de status do OpenCode Desktop",
   "type": "commonjs",
   "license": "MIT",

@@ -142,6 +142,8 @@ private struct FreeModel {
 private struct ModelDigest {
     let top: [RankedModel]
     let free: [FreeModel]
+    let total: Int
+    let fetchedAt: Date
 }
 
 private func baseInputPrice(_ model: ModelItem) -> Double {
@@ -314,7 +316,7 @@ private func buildDigest(_ models: [ModelItem]) -> ModelDigest {
         )
     }
 
-    return ModelDigest(top: top, free: free)
+    return ModelDigest(top: top, free: free, total: models.count, fetchedAt: Date())
 }
 
 private struct Stats {
@@ -348,6 +350,13 @@ private func formatPrice(_ value: Double?) -> String {
     if value <= 0 { return "grátis" }
     return "$" + (priceFormatter.string(from: NSNumber(value: value)) ?? String(value))
 }
+
+private let clockFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateStyle = .none
+    formatter.timeStyle = .medium
+    return formatter
+}()
 
 private func formatQuota(_ value: Double) -> String {
     let formatter = NumberFormatter()
@@ -722,7 +731,12 @@ private final class UsageViewController: NSViewController {
             }
 
             stack.addArrangedSubview(makeLabel(
-                "Ranking por cota mensal, preços e capacidade · USD por 1M de tokens",
+                "API Go · \(digest.total) modelos lidos · atualizado às \(clockFormatter.string(from: digest.fetchedAt))",
+                font: NSFont.systemFont(ofSize: 10, weight: .regular),
+                color: .secondaryLabelColor
+            ))
+            stack.addArrangedSubview(makeLabel(
+                "Dados exclusivamente da API a cada abertura · ranking por cota, preços e capacidade · USD/1M tokens",
                 font: NSFont.systemFont(ofSize: 9.5, weight: .thin),
                 color: .tertiaryLabelColor
             ))
@@ -889,7 +903,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Query string com timestamp evita qualquer cache de CDN/proxy.
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
         guard let url = URL(string: "https://opencode.ai/inference/go/v1/models?_=\(stamp)") else {
-            if !silent { content.setModelsUnavailable() }
+            content.setModelsUnavailable()
             return
         }
 
@@ -910,9 +924,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let data,
                   let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: data) else {
                 DispatchQueue.main.async {
-                    if !silent {
-                        self.content.setModelsUnavailable()
-                    }
+                    // Sem fallback: se a API falhar, limpa a lista em vez de manter dados antigos.
+                    self.content.setModelsUnavailable()
                 }
                 return
             }

@@ -20,9 +20,9 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleIdentifier</key>
     <string>br.com.romeci.opencode-go-usage</string>
     <key>CFBundleVersion</key>
-    <string>2.1.0</string>
+    <string>2.1.1</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.0</string>
+    <string>2.1.1</string>
     <key>CFBundleExecutable</key>
     <string>OpenCodeGoUsage</string>
     <key>CFBundleIconFile</key>
