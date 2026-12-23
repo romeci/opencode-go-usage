@@ -1,13 +1,21 @@
 # Changelog
 
-## Não publicado
+## 2.1.0 — 2026-12-23
+
+### App nativo na barra de menu do macOS
 
 - `macos/build.sh` agora registra o app automaticamente como **item de login** ao instalar/compilar (idempotente, substitui caminho antigo e não duplica o item). O medidor passa a subir junto com a sessão do macOS.
-- App macOS: o popover agora busca tudo **sem cache a cada abertura** e mostra, além do uso (5h / Semana / Mês), o **Top 3 por custo-benefício** e todos os **modelos grátis disponíveis** no OpenCode Go.
+- O popover agora busca tudo **sem cache a cada abertura** e mostra, além do uso (5h / Semana / Mês), o **Top 3 por custo-benefício** e todos os **modelos grátis disponíveis** no OpenCode Go.
   - Fonte dos modelos: `GET https://opencode.ai/inference/go/v1/models` (público, sem chave), com `Cache-Control: no-cache` e cache-buster por timestamp.
   - Ranking dos pagos: 35% cota mensal (`go.monthly_usage.go`) + 15% input + 15% output + 15% cache read + 20% capacidade (raciocínio/níveis de esforço, saída estruturada, contexto ≥ 1M, destaque, multimodal). Só entram modelos de chat com ferramentas e raciocínio.
   - Modelos grátis: todos os modelos de chat com custo zero e sem cota mensal; exibem recursos e se treinam com os dados.
   - Enquanto o popover está aberto, o timer de 30 s também atualiza os modelos.
+
+### Assets de release
+
+- `releases/opencode-go-usage-plugin-v2.1.0.zip` — plugin para o Desktop (versão alinhada; código do plugin inalterado).
+- `releases/OpenCode-Go-Usage-v2.1.0-macos-arm64.zip` — app nativo (Apple Silicon).
+- `releases/OpenCode-Go-Usage-v2.1.0-macos-arm64.dmg` — instalador DMG do app.
 
 ## 2.0.0 — 2026-12-20
 

@@ -20,6 +20,6 @@ jobs:
           body_path: CHANGELOG.md
           generate_release_notes: true
           files: |
-            releases/opencode-go-usage-plugin-v*.zip
-            releases/OpenCode-Go-Usage-v*-macos-arm64.zip
-            releases/OpenCode-Go-Usage-v*-macos-arm64.dmg
+            releases/opencode-go-usage-plugin-${{ github.ref_name }}.zip
+            releases/OpenCode-Go-Usage-${{ github.ref_name }}-macos-arm64.zip
+            releases/OpenCode-Go-Usage-${{ github.ref_name }}-macos-arm64.dmg
