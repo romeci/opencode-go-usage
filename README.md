@@ -118,7 +118,7 @@ O script compila `macos/main.swift` com `swiftc`, gera `~/Applications/OpenCode 
 ### Usar
 
 - O ícone na barra é uma **versão em contornos** do logotipo oficial do OpenCode: imagem *template* (preto/transparente, 18×18 pt com @2x de 36 px), que o macOS pinta de branco/cinza conforme o tema. Segue a [HIG da Apple](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar#Menu-bar-extras): barra de 24 pt de altura e imagens template para menu bar extras. No Finder/Launchpad o app mantém o `.icns` oficial colorido. Sem texto, e o realce branco do item é suprimido ao clicar.
-- **Clique:** abre o **popover nativo** com **fundo opaco** (sem material glass), cantos arredondados, `5h`, `Semana`, `Mês`, barras de progresso próprias, horários de reset e o botão **Abrir uso no Console**.
+- **Clique:** abre o **popover nativo** com **fundo opaco** (sem material glass), cantos arredondados, `5h`, `Semana`, `Mês`, barras de progresso próprias, horários de reset e o botão **Abrir uso no Console**. Abaixo do uso, o mesmo popover mostra o **Top 3 por custo-benefício** (ranking por cota mensal, input, output, cache e capacidade) e a lista de **modelos grátis disponíveis** no Go. Os dados de uso e de modelos são buscados **sem cache a cada abertura** (e a cada 30 s enquanto o painel está aberto).
 - **Fechamento:** clicar fora fecha imediatamente (`NSPopover.Behavior.transient`); tirar o mouse fecha após **0,4 s** fora do popover **e** do ícone — movimentos dentro do painel ou a caminho dele cancelam o fechamento. Clicar no ícone novamente também fecha. Se o macOS pedir permissão de **Monitoramento de Entrada/Acessibilidade**, permita para o monitor de movimento do mouse funcionar.
 - **Tooltip:** ao passar o mouse, mostra os três percentuais.
 - **Encerrar:** `pkill -f OpenCodeGoUsage` (ou encerre pelo Monitor de Atividade).
@@ -160,9 +160,13 @@ O app lê `~/.local/state/opencode/service.json` (campo `url` e `password`) e co
 
 ## 3. Detalhes técnicos
 
-- Endpoint: `GET /api/experimental/usage/limits` no servidor local — **o mesmo usado pelo comando `/usage`**.
-- Atualização a cada 30 s, uma requisição em voo por vez, timeout de 15 s.
-- Sem API key: autenticação reusa a sessão do Console (plugin) ou a senha do `service.json` (app macOS).
+- Endpoint de uso: `GET /api/experimental/usage/limits` no servidor local — **o mesmo usado pelo comando `/usage`**.
+- Catálogo de modelos: `GET https://opencode.ai/inference/go/v1/models` (público, sem API key). Cada item traz `cost.text` (input/output/cache read), `cost.multipliers`, `capabilities` (tools, reasoning/effort, structured output), `limit.context` e `go.monthly_usage` (`go`, `go-plus`, `go-teams`).
+- Ranking do Top 3 (somente modelos de chat pagos, com tools e raciocínio): 35% cota mensal + 15% input + 15% output + 15% cache read + 20% capacidade, usando ranks percentuais (empates pela média).
+- Modelos grátis: modelos de chat com input/output zerados e sem `go.monthly_usage.go`.
+- O app usa `URLSessionConfiguration.ephemeral` (`urlCache = nil`, `reloadIgnoringLocalCacheData`), envia `Cache-Control: no-cache` e adiciona `?_=<timestamp>` na URL de modelos; ao abrir o popover os dados anteriores são descartados e a tela mostra estado de carregamento.
+- Atualização: ao abrir o popover e a cada 30 s (com o popover aberto, atualiza uso + modelos; fechado, só o tooltip de uso). Timeout de 15 s para uso e 20 s para modelos.
+- Sem API key: autenticação do uso reusa a sessão do Console (plugin) ou a senha do `service.json` (app macOS).
 
 ### Estrutura
 
@@ -188,6 +192,6 @@ npm test       # 4 testes do parser
 
 # English summary
 
-Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon, opens a solid-background popover with limits, custom progress bars and reset times on click, and registers itself as a macOS login item so it starts with every session. It reads the local server URL/password from `~/.local/state/opencode/service.json`. Both query `/api/experimental/usage/limits` every 30 seconds and can run together. `npm test` runs the parser tests.
+Two ways to show OpenCode Go usage (5h / weekly / monthly) without an API key: a Psychoscript GUI plugin for OpenCode Desktop v2.6.6+ (add the absolute folder path to `plugins` in `~/.config/opencode/opencode.json`, approve the `network` capability in Settings → Extensions → Plugins, edit `init.js`/`locales/` to customize) and a native AppKit menu-bar app (`macos/build.sh`) that shows the official OpenCode icon, opens a solid-background popover with limits, custom progress bars and reset times, a Top 3 value ranking (monthly quota, input/output/cache prices and capability score) and every free Go model, plus an "open Console" button. Usage and model data are fetched without cache on every open (the public `https://opencode.ai/inference/go/v1/models` catalog supplies pricing, capabilities and monthly quotas). The app registers itself as a macOS login item so it starts with every session, and reads the local server URL/password from `~/.local/state/opencode/service.json`. The plugin queries `/api/experimental/usage/limits` every 30 seconds; both can run together. `npm test` runs the parser tests.
 
 Licença: MIT · Autor do fork: Romeci Santos (`git@romeci.com.br`).

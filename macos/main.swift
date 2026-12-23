@@ -3,6 +3,7 @@ import Foundation
 
 // Item nativo na barra de menu com o icone oficial do OpenCode (imagem template).
 // Clique abre o NSPopover nativo, arredondado, que fecha ao clicar fora ou ao sair com o mouse.
+// O conteudo do popover e buscado sem cache a cada abertura: uso do Go + catalogo de modelos.
 
 private struct Service: Decodable {
     let url: String
@@ -34,6 +35,288 @@ private struct LimitsResponse: Decodable {
     let data: Payload?
 }
 
+// MARK: - Modelos do OpenCode Go
+
+private struct ModelsResponse: Decodable {
+    let data: [ModelItem]
+}
+
+private struct ModelItem: Decodable {
+    let id: String
+    let name: String?
+    let type: String?
+    let cost: ModelCost?
+    let limit: ModelLimit?
+    let capabilities: ModelCapabilities?
+    let go: ModelGo?
+    let modalities: ModelModalities?
+}
+
+private struct ModelCost: Decodable {
+    let text: ModelTextCost?
+    let multipliers: [ModelMultiplier]?
+}
+
+private struct ModelTextCost: Decodable {
+    let input: ModelPrice?
+    let output: ModelPrice?
+}
+
+private struct ModelPrice: Decodable {
+    let price: Double?
+    let cache: ModelCache?
+}
+
+private struct ModelCache: Decodable {
+    let read: Double?
+}
+
+private struct ModelMultiplier: Decodable {
+    let factor: Double?
+}
+
+private struct ModelLimit: Decodable {
+    let context: Double?
+    let output: Double?
+}
+
+private struct ModelGo: Decodable {
+    let monthly_usage: MonthlyUsage?
+    let training: Bool?
+    let zdr: Bool?
+    let limited_regions: Bool?
+    let featured: Bool?
+}
+
+private struct MonthlyUsage: Decodable {
+    let go: Double?
+}
+
+private struct ModelCapabilities: Decodable {
+    let tools: ModelToolCapability?
+    let reasoning: ModelReasoning?
+    let structured_output: Bool?
+}
+
+private struct ModelToolCapability: Decodable {
+    let supported: Bool?
+}
+
+private struct ModelReasoning: Decodable {
+    let supported: Bool?
+    let effort: [String]?
+}
+
+private struct ModelModalities: Decodable {
+    let input: [String]?
+    let output: [String]?
+}
+
+private struct RankedModel {
+    let rank: Int
+    let name: String
+    let quota: Double
+    let input: Double
+    let output: Double
+    let cache: Double?
+    let strength: Double
+    let reasoning: Bool
+    let efforts: [String]
+    let context: Double?
+    let structured: Bool
+    let featured: Bool
+    let maxMultiplier: Double?
+}
+
+private struct FreeModel {
+    let name: String
+    let reasoning: Bool
+    let efforts: [String]
+    let context: Double?
+    let structured: Bool
+    let training: Bool
+    let zdr: Bool
+    let featured: Bool
+}
+
+private struct ModelDigest {
+    let top: [RankedModel]
+    let free: [FreeModel]
+}
+
+private func baseInputPrice(_ model: ModelItem) -> Double {
+    model.cost?.text?.input?.price ?? 0
+}
+
+private func baseOutputPrice(_ model: ModelItem) -> Double {
+    model.cost?.text?.output?.price ?? 0
+}
+
+private func cacheReadPrice(_ model: ModelItem) -> Double? {
+    model.cost?.text?.input?.cache?.read
+}
+
+private func monthlyQuota(_ model: ModelItem) -> Double? {
+    guard let quota = model.go?.monthly_usage?.go, quota > 0 else { return nil }
+    return quota
+}
+
+private func hasTools(_ model: ModelItem) -> Bool {
+    model.capabilities?.tools?.supported == true
+}
+
+private func hasReasoning(_ model: ModelItem) -> Bool {
+    model.capabilities?.reasoning?.supported == true
+}
+
+private func efforts(_ model: ModelItem) -> [String] {
+    model.capabilities?.reasoning?.effort ?? []
+}
+
+// Proxi de "forca" usando apenas o que a API publica: raciocinio, niveis de
+// esforco, saida estruturada, janela de contexto, destaque e multimodalidade.
+private func capabilityScore(_ model: ModelItem) -> Double {
+    var score = 0.0
+    if hasReasoning(model) { score += 2.0 }
+    score += min(Double(efforts(model).count), 5.0) / 5.0 * 2.0
+    if model.capabilities?.structured_output == true { score += 1.0 }
+    if (model.limit?.context ?? 0) >= 1_000_000 { score += 1.0 }
+    if model.go?.featured == true { score += 0.5 }
+    let hasNonTextInput = (model.modalities?.input ?? []).contains { !$0.hasPrefix("text") }
+    if hasNonTextInput { score += 0.5 }
+    return score
+}
+
+// Retorna score de 0..1 por item (1 = melhor posicao), tratando empates pela media.
+private func percentileRanks(_ values: [Double], higherIsBetter: Bool) -> [Double] {
+    let count = values.count
+    guard count > 1 else { return values.map { _ in 1.0 } }
+    let sorted = values.enumerated().sorted { lhs, rhs in
+        higherIsBetter ? lhs.element > rhs.element : lhs.element < rhs.element
+    }
+    var result = [Double](repeating: 0, count: count)
+    var i = 0
+    while i < count {
+        var j = i
+        while j + 1 < count && abs(sorted[j + 1].element - sorted[i].element) < 1e-12 {
+            j += 1
+        }
+        let averagePosition = Double(i + j) / 2.0
+        let score = 1.0 - averagePosition / Double(count - 1)
+        for k in i...j {
+            result[sorted[k].offset] = score
+        }
+        i = j + 1
+    }
+    return result
+}
+
+// Ranking dos modelos pagos para o plano Go:
+// 35% cota mensal + 15% input + 15% output + 15% cache + 20% capacidade.
+// Só entram modelos de chat com ferramentas e raciocínio (modelos "fortes").
+private func buildDigest(_ models: [ModelItem]) -> ModelDigest {
+    let candidates = models.filter { model in
+        guard model.type == "chat" else { return false }
+        guard monthlyQuota(model) != nil else { return false }
+        guard hasTools(model), hasReasoning(model) else { return false }
+        return baseInputPrice(model) > 0 || baseOutputPrice(model) > 0
+    }
+
+    let quotas = candidates.map { monthlyQuota($0) ?? 0 }
+    let inputs = candidates.map { baseInputPrice($0) }
+    let outputs = candidates.map { baseOutputPrice($0) }
+    let missingCache = (candidates.compactMap { cacheReadPrice($0) }.max() ?? 1) * 100 + 1
+    let caches = candidates.map { cacheReadPrice($0) ?? missingCache }
+    let strengths = candidates.map { capabilityScore($0) }
+
+    let quotaRanks = percentileRanks(quotas, higherIsBetter: true)
+    let inputRanks = percentileRanks(inputs, higherIsBetter: false)
+    let outputRanks = percentileRanks(outputs, higherIsBetter: false)
+    let cacheRanks = percentileRanks(caches, higherIsBetter: false)
+    let strengthRanks = percentileRanks(strengths, higherIsBetter: true)
+
+    struct Scored {
+        let index: Int
+        let model: ModelItem
+        let quota: Double
+        let input: Double
+        let output: Double
+        let cache: Double?
+        let strength: Double
+        let score: Double
+    }
+
+    let scored: [Scored] = candidates.enumerated().map { index, model in
+        let score = 0.35 * quotaRanks[index]
+            + 0.15 * inputRanks[index]
+            + 0.15 * outputRanks[index]
+            + 0.15 * cacheRanks[index]
+            + 0.20 * strengthRanks[index]
+        return Scored(
+            index: index,
+            model: model,
+            quota: quotas[index],
+            input: inputs[index],
+            output: outputs[index],
+            cache: cacheReadPrice(model),
+            strength: strengths[index],
+            score: score
+        )
+    }
+
+    let top = scored.sorted { lhs, rhs in
+        if abs(lhs.score - rhs.score) > 1e-9 { return lhs.score > rhs.score }
+        if abs(lhs.quota - rhs.quota) > 1e-9 { return lhs.quota > rhs.quota }
+        if abs(lhs.input - rhs.input) > 1e-9 { return lhs.input < rhs.input }
+        return (lhs.model.name ?? lhs.model.id) < (rhs.model.name ?? rhs.model.id)
+    }.prefix(3).enumerated().map { position, item in
+        let model = item.model
+        let maxMultiplier = (model.cost?.multipliers ?? [])
+            .compactMap { $0.factor }
+            .max()
+        return RankedModel(
+            rank: position + 1,
+            name: model.name ?? model.id,
+            quota: item.quota,
+            input: item.input,
+            output: item.output,
+            cache: item.cache,
+            strength: item.strength,
+            reasoning: hasReasoning(model),
+            efforts: efforts(model),
+            context: model.limit?.context,
+            structured: model.capabilities?.structured_output == true,
+            featured: model.go?.featured == true,
+            maxMultiplier: maxMultiplier
+        )
+    }
+
+    let free = models.filter { model in
+        guard model.type == "chat" else { return false }
+        return monthlyQuota(model) == nil
+            && baseInputPrice(model) <= 0
+            && baseOutputPrice(model) <= 0
+    }.sorted { lhs, rhs in
+        let lhsScore = capabilityScore(lhs)
+        let rhsScore = capabilityScore(rhs)
+        if abs(lhsScore - rhsScore) > 1e-9 { return lhsScore > rhsScore }
+        return (lhs.name ?? lhs.id) < (rhs.name ?? rhs.id)
+    }.map { model in
+        FreeModel(
+            name: model.name ?? model.id,
+            reasoning: hasReasoning(model),
+            efforts: efforts(model),
+            context: model.limit?.context,
+            structured: model.capabilities?.structured_output == true,
+            training: model.go?.training == true,
+            zdr: model.go?.zdr == true,
+            featured: model.go?.featured == true
+        )
+    }
+
+    return ModelDigest(top: top, free: free)
+}
+
 private struct Stats {
     let rolling: Meter
     let weekly: Meter
@@ -49,6 +332,42 @@ private func resetText(_ milliseconds: Double) -> String {
     formatter.dateStyle = .none
     formatter.timeStyle = .short
     return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
+}
+
+private let priceFormatter: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.numberStyle = .decimal
+    formatter.minimumFractionDigits = 2
+    formatter.maximumFractionDigits = 4
+    return formatter
+}()
+
+private func formatPrice(_ value: Double?) -> String {
+    guard let value else { return "—" }
+    if value <= 0 { return "grátis" }
+    return "$" + (priceFormatter.string(from: NSNumber(value: value)) ?? String(value))
+}
+
+private func formatQuota(_ value: Double) -> String {
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.numberStyle = .decimal
+    formatter.minimumFractionDigits = 0
+    formatter.maximumFractionDigits = 2
+    return "$" + (formatter.string(from: NSNumber(value: value)) ?? String(Int(value)))
+}
+
+private func formatContext(_ context: Double?) -> String? {
+    guard let context, context > 0 else { return nil }
+    if context >= 1_000_000 {
+        let millions = context / 1_000_000
+        if abs(millions.rounded() - millions) < 0.05 {
+            return String(format: "%.0fM ctx", millions)
+        }
+        return String(format: "%.1fM ctx", millions)
+    }
+    return "\(Int((context / 1000).rounded()))k ctx"
 }
 
 private final class BarRow {
@@ -75,10 +394,17 @@ private final class BarRow {
 
 private final class UsageViewController: NSViewController {
     var onOpen: (() -> Void)?
+    var onResize: ((NSSize) -> Void)?
 
+    private let contentWidth: CGFloat = 380
+    private let innerWidth: CGFloat = 348
+
+    private let root = NSStackView()
     private let titleLabel = NSTextField(labelWithString: "OpenCode Go")
     private var rows: [BarRow] = []
     private let statusLabel = NSTextField(labelWithString: "Carregando uso…")
+    private let divider = NSBox()
+    private let modelsStack = NSStackView()
     private lazy var openButton: NSButton = {
         let button = NSButton(title: "Abrir uso no Console", target: self, action: #selector(openConsole))
         button.bezelStyle = .rounded
@@ -86,7 +412,7 @@ private final class UsageViewController: NSViewController {
     }()
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 238))
+        view = NSView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: 240))
         // Fundo opaco: o popover nao usa o material glass do macOS.
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -97,10 +423,19 @@ private final class UsageViewController: NSViewController {
         statusLabel.font = NSFont.systemFont(ofSize: 11, weight: .thin)
         statusLabel.textColor = .secondaryLabelColor
 
-        let root = NSStackView()
+        divider.boxType = .separator
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        divider.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
+
+        modelsStack.orientation = .vertical
+        modelsStack.alignment = .leading
+        modelsStack.spacing = 6
+        modelsStack.translatesAutoresizingMaskIntoConstraints = false
+        modelsStack.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
+
         root.orientation = .vertical
         root.alignment = .leading
-        root.spacing = 10
+        root.spacing = 8
         root.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
         root.translatesAutoresizingMaskIntoConstraints = false
         root.addArrangedSubview(titleLabel)
@@ -126,7 +461,7 @@ private final class UsageViewController: NSViewController {
             track.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.35).cgColor
             track.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                track.widthAnchor.constraint(equalToConstant: 264),
+                track.widthAnchor.constraint(equalToConstant: innerWidth),
                 track.heightAnchor.constraint(equalToConstant: 6),
             ])
 
@@ -156,14 +491,185 @@ private final class UsageViewController: NSViewController {
         }
 
         root.addArrangedSubview(statusLabel)
+        root.addArrangedSubview(divider)
+        root.addArrangedSubview(modelsStack)
         root.addArrangedSubview(openButton)
         view.addSubview(root)
         NSLayoutConstraint.activate([
             root.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            root.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             root.topAnchor.constraint(equalTo: view.topAnchor),
-            root.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor),
+            root.widthAnchor.constraint(equalToConstant: contentWidth),
         ])
+
+        setModelsLoading()
+    }
+
+    private func makeLabel(_ text: String, font: NSFont, color: NSColor = .labelColor) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = font
+        label.textColor = color
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    private func clearStack(_ stack: NSStackView) {
+        for subview in stack.arrangedSubviews {
+            stack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+    }
+
+    private func sectionHeader(_ text: String) -> NSTextField {
+        makeLabel(text, font: NSFont.systemFont(ofSize: 11, weight: .semibold), color: .secondaryLabelColor)
+    }
+
+    private func capabilityText(
+        reasoning: Bool,
+        efforts: [String],
+        context: Double?,
+        structured: Bool,
+        featured: Bool,
+        extra: String? = nil
+    ) -> String {
+        var parts: [String] = []
+        if reasoning {
+            parts.append(efforts.isEmpty ? "raciocínio" : "raciocínio \(efforts.count) níveis")
+        }
+        if let contextText = formatContext(context) {
+            parts.append(contextText)
+        }
+        if structured { parts.append("saída estruturada") }
+        if featured { parts.append("destaque") }
+        if let extra, !extra.isEmpty { parts.append(extra) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func makeCard() -> NSStackView {
+        let card = NSStackView()
+        card.orientation = .vertical
+        card.alignment = .leading
+        card.spacing = 2
+        card.edgeInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+        card.wantsLayer = true
+        card.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        card.layer?.cornerRadius = 7
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
+        return card
+    }
+
+    private func makeRankedCard(_ model: RankedModel) -> NSView {
+        let card = makeCard()
+
+        let titleText = NSMutableAttributedString(
+            string: "\(model.rank)  ",
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold),
+                .foregroundColor: NSColor.controlAccentColor,
+            ]
+        )
+        titleText.append(NSAttributedString(
+            string: model.name,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
+                .foregroundColor: NSColor.labelColor,
+            ]
+        ))
+        let nameLabel = NSTextField(labelWithString: "")
+        nameLabel.attributedStringValue = titleText
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.maximumNumberOfLines = 1
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let priceText = "Cota \(formatQuota(model.quota))/mês · in \(formatPrice(model.input)) · out \(formatPrice(model.output)) · cache \(formatPrice(model.cache))"
+        let priceLabel = makeLabel(
+            priceText,
+            font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular),
+            color: .secondaryLabelColor
+        )
+
+        let multiplierText: String? = {
+            guard let multiplier = model.maxMultiplier, multiplier > 1 else { return nil }
+            let value = multiplier.rounded() == multiplier ? String(format: "%.0f", multiplier) : String(format: "%.1f", multiplier)
+            return "até \(value)x em horário de pico"
+        }()
+        let featureLabel = makeLabel(
+            capabilityText(
+                reasoning: model.reasoning,
+                efforts: model.efforts,
+                context: model.context,
+                structured: model.structured,
+                featured: model.featured,
+                extra: multiplierText
+            ),
+            font: NSFont.systemFont(ofSize: 10.5, weight: .light),
+            color: .secondaryLabelColor
+        )
+
+        card.addArrangedSubview(nameLabel)
+        card.addArrangedSubview(priceLabel)
+        card.addArrangedSubview(featureLabel)
+        return card
+    }
+
+    private func makeFreeRow(_ model: FreeModel) -> NSView {
+        let row = NSStackView()
+        row.orientation = .vertical
+        row.alignment = .leading
+        row.spacing = 1
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
+
+        let nameLabel = makeLabel(model.name, font: NSFont.systemFont(ofSize: 12, weight: .regular))
+        let privacy = model.training ? "treina com seus dados" : "não treina"
+        let metaLabel = makeLabel(
+            capabilityText(
+                reasoning: model.reasoning,
+                efforts: model.efforts,
+                context: model.context,
+                structured: model.structured,
+                featured: model.featured,
+                extra: privacy
+            ),
+            font: NSFont.systemFont(ofSize: 10.5, weight: .light),
+            color: .secondaryLabelColor
+        )
+        row.addArrangedSubview(nameLabel)
+        row.addArrangedSubview(metaLabel)
+        return row
+    }
+
+    private func rebuildModels(_ body: (NSStackView) -> Void) {
+        clearStack(modelsStack)
+        body(modelsStack)
+        resize()
+    }
+
+    func setModelsLoading() {
+        rebuildModels { stack in
+            stack.addArrangedSubview(makeLabel(
+                "Carregando modelos em tempo real…",
+                font: NSFont.systemFont(ofSize: 11, weight: .thin),
+                color: .secondaryLabelColor
+            ))
+        }
+    }
+
+    func setModelsUnavailable() {
+        rebuildModels { stack in
+            stack.addArrangedSubview(makeLabel(
+                "Não foi possível carregar os modelos agora.",
+                font: NSFont.systemFont(ofSize: 11, weight: .thin),
+                color: .secondaryLabelColor
+            ))
+        }
+    }
+
+    func beginOpen() {
+        statusLabel.stringValue = "Atualizando…"
+        setModelsLoading()
     }
 
     func update(_ stats: Stats) {
@@ -185,6 +691,54 @@ private final class UsageViewController: NSViewController {
         statusLabel.stringValue = "Servidor do OpenCode indisponível"
     }
 
+    func updateModels(_ digest: ModelDigest) {
+        rebuildModels { stack in
+            stack.addArrangedSubview(sectionHeader("Top 3 por custo-benefício"))
+
+            if digest.top.isEmpty {
+                stack.addArrangedSubview(makeLabel(
+                    "Nenhum modelo pago compatível encontrado.",
+                    font: NSFont.systemFont(ofSize: 11, weight: .thin),
+                    color: .secondaryLabelColor
+                ))
+            } else {
+                for model in digest.top {
+                    stack.addArrangedSubview(makeRankedCard(model))
+                }
+            }
+
+            stack.addArrangedSubview(sectionHeader("Modelos grátis"))
+
+            if digest.free.isEmpty {
+                stack.addArrangedSubview(makeLabel(
+                    "Nenhum modelo grátis disponível agora.",
+                    font: NSFont.systemFont(ofSize: 11, weight: .thin),
+                    color: .secondaryLabelColor
+                ))
+            } else {
+                for model in digest.free {
+                    stack.addArrangedSubview(makeFreeRow(model))
+                }
+            }
+
+            stack.addArrangedSubview(makeLabel(
+                "Ranking por cota mensal, preços e capacidade · USD por 1M de tokens",
+                font: NSFont.systemFont(ofSize: 9.5, weight: .thin),
+                color: .tertiaryLabelColor
+            ))
+        }
+    }
+
+    private func resize() {
+        view.layoutSubtreeIfNeeded()
+        let fitted = root.fittingSize.height
+        let height = max(140, ceil(fitted > 100 ? fitted : 560))
+        let size = NSSize(width: contentWidth, height: height)
+        view.setFrameSize(size)
+        preferredContentSize = size
+        onResize?(size)
+    }
+
     @objc private func openConsole() {
         onOpen?()
     }
@@ -196,9 +750,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var content: UsageViewController!
     private var stats: Stats?
     private var timer: Timer?
-    private var inflight = false
     private var moveMonitor: Any?
     private var leaveTimer: Timer?
+    private var usageTask: URLSessionDataTask?
+    private var modelsTask: URLSessionDataTask?
+
+    private let networkSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 20
+        return URLSession(configuration: configuration)
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -215,14 +781,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         content = UsageViewController()
         content.onOpen = { [weak self] in self?.openConsole() }
+        content.onResize = { [weak self] size in self?.popover?.contentSize = size }
         _ = content.view // carrega a view e cria os campos de texto antes de qualquer update()
         popover = NSPopover()
         popover.behavior = .transient // fecha ao clicar fora
         popover.contentViewController = content
         popover.contentSize = content.view.frame.size
 
-        refresh()
-        timer = Timer.scheduledTimer(timeInterval: 30, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+        refreshUsage(silent: false)
+        timer = Timer.scheduledTimer(timeInterval: 30, target: self, selector: #selector(timerTick), userInfo: nil, repeats: true)
         if let timer {
             RunLoop.main.add(timer, forMode: .common)
         }
@@ -230,7 +797,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        usageTask?.cancel()
+        modelsTask?.cancel()
         cleanup()
+    }
+
+    @objc private func timerTick() {
+        refreshUsage(silent: true)
+        if popover.isShown {
+            refreshModels(silent: true)
+        }
     }
 
     private func service() -> Service? {
@@ -248,10 +824,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
-    @objc private func refresh() {
-        if inflight { return }
-        inflight = true
-        defer { inflight = false }
+    private func refreshUsage(silent: Bool) {
+        usageTask?.cancel()
 
         guard let service = service(), let base = URL(string: service.url) else {
             DispatchQueue.main.async {
@@ -260,23 +834,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+
         var request = URLRequest(
             url: base.appendingPathComponent("/api/experimental/usage/limits"),
+            cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: 15
         )
         let token = Data(("opencode:" + service.password).utf8).base64EncodedString()
         request.setValue("Basic " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
 
-        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
-            guard let self, let data,
+        let task = networkSession.dataTask(with: request) { [weak self] data, _, error in
+            guard let self else { return }
+            if let error = error as NSError?, error.code == NSURLErrorCancelled { return }
+
+            guard let data,
                   let decoded = try? JSONDecoder().decode(LimitsResponse.self, from: data),
                   let info = decoded.data, let go = info.go else {
                 DispatchQueue.main.async {
-                    self?.content.setUnavailable()
-                    self?.item.button?.toolTip = "OpenCode Go — servidor indisponível"
+                    if silent, let existing = self.stats {
+                        self.content.update(existing)
+                        return
+                    }
+                    self.content.setUnavailable()
+                    self.item.button?.toolTip = "OpenCode Go — servidor indisponível"
                 }
                 return
             }
+
             let stats = Stats(
                 rolling: go.rolling,
                 weekly: go.weekly,
@@ -288,7 +874,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.content.update(stats)
                 self.item.button?.toolTip = "5h \(Int(go.rolling.percent.rounded()))% · Semana \(Int(go.weekly.percent.rounded()))% · Mês \(Int(go.monthly.percent.rounded()))%"
             }
-        }.resume()
+        }
+        usageTask = task
+        task.resume()
+    }
+
+    private func refreshModels(silent: Bool) {
+        modelsTask?.cancel()
+
+        if !silent {
+            content.setModelsLoading()
+        }
+
+        // Query string com timestamp evita qualquer cache de CDN/proxy.
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        guard let url = URL(string: "https://opencode.ai/inference/go/v1/models?_=\(stamp)") else {
+            if !silent { content.setModelsUnavailable() }
+            return
+        }
+
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 20
+        )
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("OpenCode-Go-Usage/2.0", forHTTPHeaderField: "User-Agent")
+
+        let task = networkSession.dataTask(with: request) { [weak self] data, _, error in
+            guard let self else { return }
+            if let error = error as NSError?, error.code == NSURLErrorCancelled { return }
+
+            guard let data,
+                  let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: data) else {
+                DispatchQueue.main.async {
+                    if !silent {
+                        self.content.setModelsUnavailable()
+                    }
+                }
+                return
+            }
+
+            let digest = buildDigest(decoded.data)
+            DispatchQueue.main.async {
+                self.content.updateModels(digest)
+            }
+        }
+        modelsTask = task
+        task.resume()
     }
 
     private func pointerInside(point: NSPoint) -> Bool {
@@ -304,15 +939,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if let button = item.button {
+            content.beginOpen()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             // Remove o realce branco do item enquanto o popover esta aberto.
             button.highlight(false)
             button.cell?.isHighlighted = false
         }
-        // Atualiza depois de mostrar: garante que a view ja esta montada.
-        if let stats {
-            content.update(stats)
-        }
+        // Sempre busca dados novos ao abrir; nada de cache entre aberturas.
+        refreshUsage(silent: true)
+        refreshModels(silent: false)
         installMoveMonitor()
     }
 
