@@ -20,9 +20,9 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <key>CFBundleIdentifier</key>
     <string>br.com.romeci.opencode-go-usage</string>
     <key>CFBundleVersion</key>
-    <string>2.1.1</string>
+    <string>2.2.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.1</string>
+    <string>2.2.0</string>
     <key>CFBundleExecutable</key>
     <string>OpenCodeGoUsage</string>
     <key>CFBundleIconFile</key>
@@ -40,7 +40,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
-swiftc -O -framework AppKit -o "$APP/Contents/MacOS/OpenCodeGoUsage" "$DIR/main.swift"
+swiftc -O -framework AppKit -lsqlite3 -o "$APP/Contents/MacOS/OpenCodeGoUsage" "$DIR/main.swift"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 
 # Registra o app como item de login: o medidor sobe junto com a sessao do macOS.

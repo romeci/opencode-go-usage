@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SQLite3
 
 // Item nativo na barra de menu com o icone oficial do OpenCode (imagem template).
 // Clique abre o NSPopover nativo, arredondado, que fecha ao clicar fora ou ao sair com o mouse.
@@ -8,6 +9,7 @@ import Foundation
 private struct Service: Decodable {
     let url: String
     let password: String
+    let pid: Int?
 }
 
 private struct Meter: Decodable {
@@ -33,6 +35,27 @@ private struct Payload: Decodable {
 
 private struct LimitsResponse: Decodable {
     let data: Payload?
+}
+
+// Resposta direta de GET /zen/go/v1/usage (mesmo endpoint que o servidor
+// local consulta), usada quando o OpenCode esta fechado.
+private struct DirectMeter: Decodable {
+    let status: String?
+    let percent: Double
+}
+
+private struct DirectUsage: Decodable {
+    let rolling: DirectMeter
+    let weekly: DirectMeter
+    let monthly: DirectMeter
+}
+
+private struct DirectResponse: Decodable {
+    let usage: DirectUsage
+}
+
+private func directMeter(_ meter: DirectMeter) -> Meter {
+    Meter(percent: meter.percent, limited: meter.status == "rate-limited", resetsAt: 0)
 }
 
 // MARK: - Modelos do OpenCode Go
@@ -838,14 +861,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
+    private func applyStats(_ stats: Stats) {
+        self.stats = stats
+        self.content.update(stats)
+        self.item.button?.toolTip = "5h \(Int(stats.rolling.percent.rounded()))% · Semana \(Int(stats.weekly.percent.rounded()))% · Mês \(Int(stats.monthly.percent.rounded()))%"
+    }
+
+    private func markUnavailable(silent: Bool) {
+        DispatchQueue.main.async {
+            if silent, let existing = self.stats {
+                self.content.update(existing)
+                return
+            }
+            self.content.setUnavailable()
+            self.item.button?.toolTip = "OpenCode Go — servidor indisponível"
+        }
+    }
+
+    // Credencial OAuth do Console gravada pelo OpenCode em
+    // ~/.local/share/opencode/opencode.db (tabela credential, integracao
+    // "opencode" ativa). Leitura pontual read-only, sem processo extra.
+    private func consoleCredential() -> (access: String, orgID: String, server: String)? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let path = home + "/.local/share/opencode/opencode.db"
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
+            return nil
+        }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 2000)
+        let sql = "SELECT value FROM credential WHERE integration_id = 'opencode' AND active = 1 LIMIT 1"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return nil
+        }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW,
+              let cs = sqlite3_column_text(stmt, 0),
+              let obj = try? JSONSerialization.jsonObject(with: Data(String(cString: cs).utf8)) as? [String: Any],
+              let access = obj["access"] as? String, !access.isEmpty
+        else {
+            return nil
+        }
+        let metadata = obj["metadata"] as? [String: Any]
+        return (
+            access: access,
+            orgID: metadata?["orgID"] as? String ?? "",
+            server: metadata?["server"] as? String ?? "https://opencode.ai/console"
+        )
+    }
+
+    // Caminho leve sem o OpenCode: um GET HTTPS direto ao mesmo endpoint que
+    // o servidor local usa (/zen/go/v1/usage), com o token ja armazenado.
+    // Nenhum servidor headless e iniciado; nenhum processo fica rodando.
+    private func refreshDirect(silent: Bool) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self, let cred = self.consoleCredential() else {
+                self?.markUnavailable(silent: silent)
+                return
+            }
+            let origin: String
+            if let comps = URLComponents(string: cred.server), let scheme = comps.scheme, let host = comps.host {
+                origin = "\(scheme)://\(host)"
+            } else {
+                origin = "https://opencode.ai"
+            }
+            guard let url = URL(string: origin + "/zen/go/v1/usage") else {
+                self.markUnavailable(silent: silent)
+                return
+            }
+            var request = URLRequest(
+                url: url,
+                cachePolicy: .reloadIgnoringLocalCacheData,
+                timeoutInterval: 15
+            )
+            request.setValue("Bearer " + cred.access, forHTTPHeaderField: "Authorization")
+            if !cred.orgID.isEmpty {
+                request.setValue(cred.orgID, forHTTPHeaderField: "x-opencode-org-id")
+            }
+            // Sem User-Agent a CDN responde 403 (erro 1010); o servidor usa este.
+            request.setValue("opencode/2.6.7", forHTTPHeaderField: "User-Agent")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+            let semaphore = DispatchSemaphore(value: 0)
+            var decoded: DirectResponse?
+            let task = self.networkSession.dataTask(with: request) { data, _, _ in
+                if let data {
+                    decoded = try? JSONDecoder().decode(DirectResponse.self, from: data)
+                }
+                semaphore.signal()
+            }
+            task.resume()
+            _ = semaphore.wait(timeout: .now() + 16)
+            guard let decoded else {
+                self.markUnavailable(silent: silent)
+                return
+            }
+            let usageURL = cred.orgID.isEmpty ? nil : "\(cred.server)/\(cred.orgID)/activity/overview"
+            let stats = Stats(
+                rolling: directMeter(decoded.usage.rolling),
+                weekly: directMeter(decoded.usage.weekly),
+                monthly: directMeter(decoded.usage.monthly),
+                usageURL: usageURL
+            )
+            DispatchQueue.main.async { [weak self] in
+                self?.applyStats(stats)
+            }
+        }
+    }
+
+    private func serviceAlive(_ service: Service) -> Bool {
+        guard let pid = service.pid, pid > 0 else { return false }
+        return kill(pid_t(pid), 0) == 0
+    }
+
     private func refreshUsage(silent: Bool) {
         usageTask?.cancel()
 
-        guard let service = service(), let base = URL(string: service.url) else {
-            DispatchQueue.main.async {
-                self.content.setUnavailable()
-                self.item.button?.toolTip = "OpenCode Go — servidor indisponível"
-            }
+        // Servidor local vivo: caminho atual, sem tocar na rede externa.
+        guard let service = service(), serviceAlive(service), let base = URL(string: service.url) else {
+            refreshDirect(silent: silent)
             return
         }
 
@@ -866,14 +1001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let data,
                   let decoded = try? JSONDecoder().decode(LimitsResponse.self, from: data),
                   let info = decoded.data, let go = info.go else {
-                DispatchQueue.main.async {
-                    if silent, let existing = self.stats {
-                        self.content.update(existing)
-                        return
-                    }
-                    self.content.setUnavailable()
-                    self.item.button?.toolTip = "OpenCode Go — servidor indisponível"
-                }
+                self.refreshDirect(silent: silent)
                 return
             }
 
@@ -883,10 +1011,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 monthly: go.monthly,
                 usageURL: info.workspace?.usageURL
             )
-            DispatchQueue.main.async {
-                self.stats = stats
-                self.content.update(stats)
-                self.item.button?.toolTip = "5h \(Int(go.rolling.percent.rounded()))% · Semana \(Int(go.weekly.percent.rounded()))% · Mês \(Int(go.monthly.percent.rounded()))%"
+            DispatchQueue.main.async { [weak self] in
+                self?.applyStats(stats)
             }
         }
         usageTask = task

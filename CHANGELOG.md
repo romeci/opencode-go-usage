@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.0 — 2026-12-26
+
+### App nativo na barra de menu do macOS
+
+- **Funciona com o OpenCode fechado, sem processo extra**: quando o servidor local não está vivo, o app lê a credencial OAuth do Console já armazenada em `~/.local/share/opencode/opencode.db` (tabela `credential`, integração `opencode` ativa; leitura pontual read-only) e consulta diretamente `GET https://opencode.ai/zen/go/v1/usage` com `Authorization: Bearer` + `x-opencode-org-id` — o mesmo endpoint que o servidor local usa. Nenhum servidor headless é iniciado e nenhum processo fica rodando para isso.
+- O header `User-Agent: opencode/2.6.7` é obrigatório na chamada direta: sem ele, a CDN responde 403 (erro 1010).
+- Com o servidor local vivo, o caminho continua sendo `GET /api/experimental/usage/limits` dele; se essa leitura falhar, há fallback automático para a chamada direta.
+- Limitação conhecida: se o token OAuth expirar com o OpenCode fechado por um período longo, a leitura direta falha até a próxima abertura do OpenCode (que renova o token no banco; o app relê o banco a cada consulta e volta a funcionar sozinho).
+
+### Assets de release
+
+- `releases/opencode-go-usage-plugin-v2.2.0.zip` — plugin para o Desktop (versão alinhada; código do plugin inalterado).
+- `releases/OpenCode-Go-Usage-v2.2.0-macos-arm64.zip` — app nativo (Apple Silicon).
+- `releases/OpenCode-Go-Usage-v2.2.0-macos-arm64.dmg` — instalador DMG do app.
+
 ## 2.1.1 — 2026-12-23
 
 ### App nativo na barra de menu do macOS

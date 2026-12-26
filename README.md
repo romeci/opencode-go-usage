@@ -1,6 +1,6 @@
 # OpenCode Go Usage — medidor do OpenCode Go
 
-Mostra o uso da assinatura **OpenCode Go** (5 horas, semanal e mensal) sem API key: os dados vêm do próprio servidor local do OpenCode, autenticado com a sessão do Console.
+Mostra o uso da assinatura **OpenCode Go** (5 horas, semanal e mensal) sem API key: com o OpenCode aberto, os dados vêm do servidor local dele; com o OpenCode fechado, o app nativo consulta diretamente `GET https://opencode.ai/zen/go/v1/usage` com o token OAuth já armazenado localmente (**sem servidor headless e sem processo extra rodando**), autenticado com a sessão do Console.
 
 Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API **Psychoscript** do OpenCode v2.6.6 (contract 1.22). Existe em **duas formas**, que podem rodar juntas:
 
@@ -15,15 +15,15 @@ Fork de `atlasmarkz/opencode-usage-meter`, reescrito para a API **Psychoscript**
 
 Rótulos (`5h`, `Semana`, `Mês`) em fonte fina; números e `%` em destaque. Se alguma janela atingir o limite, aparece `· limite atingido`. Clicar abre a página de uso do Console.
 
-## Releases (v2.1.1)
+## Releases (v2.2.0)
 
 Assets prontos em [`releases/`](releases/):
 
 | Asset | Uso |
 | --- | --- |
-| `opencode-go-usage-plugin-v2.1.1.zip` | plugin do Desktop — descompacte e aponte `plugins` para a pasta |
-| `OpenCode-Go-Usage-v2.1.1-macos-arm64.zip` | app nativo — descompacte para `~/Applications` |
-| `OpenCode-Go-Usage-v2.1.1-macos-arm64.dmg` | instalador DMG do app (Apple Silicon) |
+| `opencode-go-usage-plugin-v2.2.0.zip` | plugin do Desktop — descompacte e aponte `plugins` para a pasta |
+| `OpenCode-Go-Usage-v2.2.0-macos-arm64.zip` | app nativo — descompacte para `~/Applications` |
+| `OpenCode-Go-Usage-v2.2.0-macos-arm64.dmg` | instalador DMG do app (Apple Silicon) |
 
 Histórico completo em [CHANGELOG.md](CHANGELOG.md).
 
